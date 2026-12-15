@@ -7,6 +7,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from markets.nse.data_provider import fetch_daily_ohlcv
 from utils.database import get_settings, init_db
 from utils.ui import apply_global_styles, page_header
 
@@ -16,25 +17,25 @@ settings = get_settings()
 
 page_header(
     "Day Candle Scanner",
-    "Scan NSE equities using daily OHLCV candles and review the stocks that match the selected pattern rules.",
+    "NSE daily OHLCV data from Yahoo Finance, ready for the daily candle pattern engine.",
     "NSE SCANNER",
 )
 
 c1, c2, c3 = st.columns(3)
 c1.metric("Market", "NSE")
 c2.metric("Timeframe", "1 Day")
-c3.metric("Universe", "EQ series" if settings.get("eq_series_only", "true") == "true" else "Configured CSV")
+c3.metric("Data source", "Yahoo Finance")
 
 st.write("")
-left, right = st.columns([1.4, 1])
+left, right = st.columns([1.3, 1])
 with left:
     st.subheader("Scanner configuration")
     st.markdown(
         f"""
         <div class="panel">
-          <p><span class="eyebrow">DATA SOURCE</span></p>
-          <h4>{settings.get("primary_data_provider", "Angel One SmartAPI")}</h4>
-          <p class="muted">Fallback: {settings.get("fallback_data_provider", "Yahoo Finance")}</p>
+          <p><span class="eyebrow">DAILY DATA SOURCE</span></p>
+          <h4>Yahoo Finance</h4>
+          <p class="muted">NSE symbols use the .NS suffix</p>
           <hr style="border-color:rgba(148,163,184,.16)">
           <p><span class="eyebrow">STOCK UNIVERSE</span></p>
           <h4>{settings.get("watchlist_file", "equity_l.csv")}</h4>
@@ -49,19 +50,29 @@ with left:
     )
 
 with right:
-    st.subheader("Scanner engine")
-    st.markdown(
-        """
-        <div class="panel">
-          <h4>Daily candle engine</h4>
-          <p class="muted">The page and NSE configuration are ready. Pattern rules, OHLCV retrieval, scan execution and match persistence are the next implementation layer.</p>
-          <p class="muted">No placeholder or simulated matches are shown as real trading signals.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.subheader("Daily data connection test")
+    test_symbol = st.text_input("NSE symbol", value="RELIANCE", help="Enter the NSE symbol without the .NS suffix.")
+    lookback = st.selectbox("Data history", ["3mo", "6mo", "1y", "2y", "5y"], index=2)
+    load_data = st.button("Load daily candles", type="primary", use_container_width=True)
+
+    if load_data:
+        if not test_symbol.strip():
+            st.error("Enter an NSE symbol.")
+        else:
+            with st.spinner(f"Fetching {test_symbol.upper().strip()} daily candles from Yahoo Finance..."):
+                try:
+                    candles = fetch_daily_ohlcv(test_symbol, period=lookback)
+                    st.session_state["daily_data_preview"] = candles.tail(30)
+                    st.session_state["daily_data_symbol"] = test_symbol.upper().strip()
+                except Exception as exc:
+                    st.error(f"Yahoo Finance data request failed: {exc}")
+
+if "daily_data_preview" in st.session_state:
+    st.write("")
+    st.subheader(f"{st.session_state.get('daily_data_symbol', '')} · Latest daily candles")
+    st.dataframe(st.session_state["daily_data_preview"], use_container_width=True)
 
 st.write("")
 st.subheader("Pattern matches")
-st.caption("Matched stocks will appear here after we finalize the daily candle pattern specification and connect the data feed.")
-st.info("Scanner rules are intentionally not guessed. The next step is to define the exact daily candle setup, then wire the live and historical scan using the same rule engine.")
+st.caption("The Yahoo Finance daily data adapter is connected. Pattern detection and full-universe scanning will be added after the daily candle rules are finalized.")
+st.info("No strategy matches are generated yet. This prevents test or placeholder data from appearing as genuine trading signals.")
