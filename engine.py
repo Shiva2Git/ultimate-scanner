@@ -11,11 +11,16 @@ def universe():
     f.columns = f.columns.str.strip()
     return sorted(set(f.loc[f["SERIES"].str.strip()=="EQ","SYMBOL"].str.strip()))
 
-def indicators(f):
+def indicators(f, timeframe="5m"):
     f = f.copy()
     for n in (9,20):
         f[f"EMA{n}"] = f.Close.ewm(span=n,adjust=False,min_periods=n).mean()
     f["ATR"] = pd.concat([f.High-f.Low,(f.High-f.Close.shift()).abs(),(f.Low-f.Close.shift()).abs()],axis=1).max(axis=1).rolling(14).mean()
+    if timeframe != "1d":
+        session = f.index.date
+        typical = (f.High + f.Low + f.Close) / 3
+        cumulative_volume = f.Volume.groupby(session).cumsum()
+        f["VWAP"] = (typical * f.Volume).groupby(session).cumsum() / cumulative_volume.where(cumulative_volume > 0)
     return f
 
 def detect(f, settings):
@@ -23,6 +28,8 @@ def detect(f, settings):
     x=f.iloc[-1]
     if not (settings["min_price"]<=x.Close<=settings["max_price"] and x.Close>x.EMA9>x.EMA20): return None
     if f.iloc[-4].EMA20>=x.EMA20: return None
+    intraday = settings["timeframe"] != "1d"
+    if intraday and not (pd.notna(x.get("VWAP")) and x.Close > x["VWAP"]): return None
     vol=f.loc[f.index.date==f.index[-1].date(),"Volume"].sum()
     if vol<settings["volume"]: return None
     for confirmed in (True,False):
@@ -39,12 +46,13 @@ def detect(f, settings):
                 resistance=max(pole.High.max(),base.High.max())
                 if base.Close.min()<level or resistance-base.Low.min()>.55*gain: continue
                 if (base.Close<base.EMA20).any(): continue
+                if intraday and (base["VWAP"].isna().any() or (base.Close < base["VWAP"]).any()): continue
                 if confirmed and not (x.Close>resistance and x.Close>x.Open): continue
                 if not confirmed and x.Close>=resistance: continue
                 rising=base.Low.iloc[-1]>base.Low.iloc[0]+.1*atr
                 narrowing=(base.High-base.Low).iloc[-1]<(base.High-base.Low).iloc[0]*.65
                 pattern="Ascending base" if rising else "Compression" if narrowing else "Staircase" if k>=5 else "Impulse flag"
-                return {"Pattern":pattern,"Status":"BUY" if confirmed else "FORMING","Price":round(float(x.Close),2),"Resistance":round(float(resistance),2),"Volume":int(vol),"Time":str(x.name),"Impulse bars":k,"Base bars":n}
+                return {"Pattern":pattern,"Status":"BUY" if confirmed else "FORMING","Price":round(float(x.Close),2),"Resistance":round(float(resistance),2),"Volume":int(vol),"Time":str(x.name),"Impulse bars":k,"Base bars":n,"EMA9":round(float(x.EMA9),3),"EMA20":round(float(x.EMA20),3),"VWAP":round(float(x["VWAP"]),3) if intraday else None}
     return None
 
 def batches(day,tf):
@@ -58,7 +66,7 @@ def batches(day,tf):
                     f=raw[s+".NS"].dropna(subset=["Open","High","Low","Close","Volume"]).copy()
                     if f.index.tz is None: f.index=f.index.tz_localize(IST)
                     else: f.index=f.index.tz_convert(IST)
-                    yield s,indicators(f.sort_index())
+                    yield s,indicators(f.sort_index(),tf)
                 except (KeyError,ValueError): yield s,None
         except Exception:
             for s in names: yield s,None
