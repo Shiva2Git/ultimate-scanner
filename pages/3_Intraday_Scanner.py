@@ -66,7 +66,7 @@ with date_col:
         value=today,
         min_value=earliest_date,
         max_value=today,
-        help="Yahoo Finance 5m and 15m candles have a limited historical lookback. The scan uses only candles up to this date.",
+        help="Choose the data cutoff date. 5m and 15m have shorter Yahoo history; 1H and 1D use their own candle download paths. Only completed candles up to this date are scanned.",
     )
 with timeframe_col:
     selected_timeframes = st.multiselect(
