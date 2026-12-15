@@ -31,7 +31,48 @@ def indicators(f, timeframe="5m"):
         f["VWAP"] = (typical * f.Volume).groupby(session).cumsum() / cumulative_volume.where(cumulative_volume > 0)
     return f
 
+STRATEGIES={"continuation":"Existing EMA / VWAP Pattern","sweep":"Liquidity Sweep + Structure Shift + Retest"}
+
 def detect(f, settings):
+    if settings.get("strategy","continuation")=="sweep":
+        return detect_sweep(f,settings)
+    return detect_continuation(f,settings)
+
+def detect_sweep(f,settings):
+    tf=settings["timeframe"]
+    if tf not in ("5m","15m") or f.empty: return None
+    session=f.loc[f.index.date==f.index[-1].date()]
+    x=session.iloc[-1]
+    end=x.name+pd.Timedelta(minutes=MINUTES[tf])
+    if not (datetime.strptime("09:30","%H:%M").time()<=end.time()<=datetime.strptime("14:30","%H:%M").time()): return None
+    vol=session.Volume.sum()
+    if len(session)<8 or vol<settings["volume"] or not settings["min_price"]<=x.Close<=settings["max_price"]: return None
+    if not (x.Close>x.Open and x.Close>x.Low+.6*(x.High-x.Low)): return None
+    for i in range(len(session)-3,max(3,len(session)-20),-1):
+        sweep=session.iloc[i]
+        prior=session.iloc[max(0,i-12):i]
+        lows=[j for j in range(1,len(prior)-1) if prior.Low.iloc[j]<prior.Low.iloc[j-1] and prior.Low.iloc[j]<prior.Low.iloc[j+1]]
+        if not lows: continue
+        j=lows[-1]
+        support=prior.Low.iloc[j]
+        resistance=prior.High.iloc[j+1:].max()
+        if not (sweep.Low<support<sweep.Close and resistance>support): continue
+        after=session.iloc[i+1:-1]
+        breaks=[k for k in range(len(after)) if after.Close.iloc[k]>resistance]
+        if not breaks: continue
+        b=breaks[0]
+        retest=after.iloc[b+1:]
+        if retest.empty: continue
+        tolerance=resistance*.002
+        if (after.Low<=sweep.Low).any() or x.Low<=sweep.Low: continue
+        if (retest.Close<resistance-tolerance).any(): continue
+        if not ((retest.Low<=resistance+tolerance)&(retest.Low>=resistance-tolerance)&(retest.Close>=resistance)).any(): continue
+        if not x.Close>max(resistance,session.High.iloc[-2]): continue
+        stop=float(sweep.Low)*.999
+        return {"Pattern":STRATEGIES["sweep"],"Status":"BUY","Price":round(float(x.Close),2),"Resistance":round(float(resistance),3),"Support":round(float(support),3),"Volume":int(vol),"Time":str(x.name),"Sweep time":str(sweep.name),"Stop reference":round(stop,4)}
+    return None
+
+def detect_continuation(f, settings):
     if len(f)<30: return None
     x=f.iloc[-1]
     if not (settings["min_price"]<=x.Close<=settings["max_price"] and x.Close>x.EMA9>x.EMA20): return None
