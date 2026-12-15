@@ -283,7 +283,7 @@ def detect_impulse_consolidation_breakout(
         if (
             bullish_impulse
             and (consolidation_closes >= body_38_2_retracement).all()
-            and (consolidation["High"] < _number(impulse, "High")).all()
+            and (consolidation["High"] <= _number(impulse, "High")).all()
             and current_close > current_open
             and current_close > consolidation_high
             and current_close > current_ema9
@@ -382,7 +382,7 @@ def detect_impulse_consolidation_pattern(
             continue
         if (closes < body_38_2_level).any():
             continue
-        if (highs >= impulse_high).any():
+        if (highs > impulse_high).any():
             continue
 
         if not _valid_bullish_impulse(
