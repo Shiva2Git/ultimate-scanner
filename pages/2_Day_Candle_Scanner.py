@@ -61,11 +61,14 @@ with date_col:
         help="The scanner uses only candles dated on or before this selected NSE session. The selected date itself must have a daily candle.",
     )
 with file_col:
-    st.text_input(
-        "NSE universe file",
-        value=settings.get("watchlist_file", "equity_l.csv"),
-        disabled=True,
-        help="Change the file name in Global Settings. The CSV should contain SYMBOL and, preferably, SERIES columns.",
+    universe_upload = st.file_uploader(
+        "Upload NSE equity universe CSV (optional)",
+        type=["csv"],
+        help="Upload equity_l.csv here, or leave empty to use the CSV configured in Global Settings / repository root.",
+    )
+    st.caption(
+        f"Default file: {settings.get('watchlist_file', 'equity_l.csv')} · "
+        "Expected columns: SYMBOL and SERIES (EQ)."
     )
 
 st.caption(
@@ -104,8 +107,9 @@ if run_scan:
     progress_text = st.empty()
 
     try:
+        universe_source = universe_upload if universe_upload is not None else settings.get("watchlist_file", "equity_l.csv")
         symbols, universe_warning = load_nse_symbols(
-            settings.get("watchlist_file", "equity_l.csv"),
+            universe_source,
             eq_series_only=settings.get("eq_series_only", "true").lower() == "true",
         )
         if universe_warning:
