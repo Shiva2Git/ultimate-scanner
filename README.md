@@ -29,14 +29,14 @@ Price and volume filters are applied to Candle 3 using Global Settings. The scan
 
 ## Intraday Strategy Scanner
 
-The intraday scanner evaluates NSE EQ symbols on 5-minute and 15-minute candles. The two BUY-only strategies are independent and can be scanned separately or together.
+The intraday scanner evaluates NSE EQ symbols on 5-minute and 15-minute candles. One combined BUY-only strategy contains two alternative entry paths: VWAP Pullback Continuation OR Impulse and Consolidation Breakout. Either setup can generate a signal; both do not need to trigger together.
 
 - Indicators: EMA 9, EMA 20, session VWAP, ATR(14), and relative volume against the previous 20 bars.
 - VWAP Pullback Continuation (BUY only): EMA 9 > EMA 20 with rising EMA 20; the prior candle must test the VWAP zone within -0.50 to +0.20 ATR; the latest candle must close above the pullback candle's high, EMA 9 and VWAP. Confirmation volume must be at least 1.0 × the previous 20-bar average.
 - Impulse and Consolidation Breakout: impulse body at least 60% of its range and 0.8 × ATR(14), with volume at least 1.2 × the previous 20-bar average; followed by 1–5 same-session consolidation candles with body at most 50% and range at most 75% of the impulse range; breakout candle body at least 50% and a completed close beyond the consolidation boundary, EMA 9 and VWAP, with volume at least 1.2 × the previous 20-bar average.
-- Both strategies are BUY-only. Consolidation candles may be bullish or bearish; bearish trend and breakout setups are ignored.
-- Only completed candles are used. EMA calculations continue across sessions; VWAP resets each session.
-- Common price limits come from Global Settings. Volume confirmation is based on relative intraday volume, not the daily volume filter.
+- Both entry paths are BUY-only. Consolidation candles may be bullish or bearish; bearish trend and breakout setups are ignored. If both paths trigger on the same candle, the scanner emits one combined result.
+- Only completed candles are used. EMA calculations continue across sessions; VWAP and cumulative session volume reset each session.
+- Common price limits and the minimum daily-volume threshold come from Global Settings. The intraday scanner requires at least the configured cumulative traded volume in the selected session (default 20,000 shares), in addition to the existing relative-volume confirmations for each setup.
 
 Yahoo Finance intraday data is limited to the most recent 60 days. This provider is used for recent intraday scans and is not a long-history tick-data archive.
 
