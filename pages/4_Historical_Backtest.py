@@ -14,6 +14,11 @@ if str(ROOT_DIR) not in sys.path:
 
 from markets.nse.intraday_backtester import run_intraday_backtest
 from markets.nse.intraday_scanner import load_intraday_universe
+from markets.nse.intraday_strategies import (
+    BREAKOUT_STRATEGY,
+    COMBINED_STRATEGY,
+    VWAP_STRATEGY,
+)
 from utils.database import get_settings, init_db
 from utils.ui import apply_global_styles, page_header
 
@@ -30,7 +35,7 @@ default_date = latest_completed_date
 
 page_header(
     "Intraday Historical Backtest",
-    "Test the combined VWAP Pullback Continuation OR Impulse & Consolidation Breakout BUY strategy on historical NSE intraday candles.",
+    "Choose the combined BUY strategy or test either entry setup independently on historical NSE intraday candles.",
     "HISTORICAL BACKTEST",
 )
 
@@ -38,17 +43,37 @@ st.info(
     "Choose one completed trading date. Yahoo Finance intraday history is limited; the backtester automatically downloads 10 calendar days before your selected date to warm up EMA, ATR and relative-volume calculations."
 )
 
+strategy_options = [COMBINED_STRATEGY, VWAP_STRATEGY, BREAKOUT_STRATEGY]
+strategy_labels = {
+    COMBINED_STRATEGY: "Combined — VWAP Pullback OR Impulse Breakout",
+    VWAP_STRATEGY: "VWAP Pullback Continuation only",
+    BREAKOUT_STRATEGY: "Impulse & Consolidation Breakout only",
+}
+strategy_descriptions = {
+    COMBINED_STRATEGY: "A BUY can come from either setup. If both trigger on the same candle, it counts as one combined signal.",
+    VWAP_STRATEGY: "Only VWAP Pullback Continuation signals are tested. Impulse Breakout signals are ignored.",
+    BREAKOUT_STRATEGY: "Only Impulse & Consolidation Breakout signals are tested, including the impulse-body 38.2% consolidation-close rule. VWAP Pullback signals are ignored.",
+}
+selected_strategy = st.selectbox(
+    "Strategy to test",
+    options=strategy_options,
+    index=0,
+    format_func=lambda value: strategy_labels[value],
+    help="Choose which signal engine the historical backtest should evaluate.",
+)
+st.caption(strategy_descriptions[selected_strategy])
+
 with st.expander("Backtest execution assumptions", expanded=True):
     st.markdown(
         """
-        - **Signal:** the combined strategy is evaluated only after a 5m/15m candle has closed.
+        - **Signal:** only the strategy selected above is evaluated, after a 5m/15m candle has closed. The Combined option uses VWAP OR Impulse Breakout; the individual options test only their named setup.
         - **Entry:** next candle OPEN. This avoids assuming an entry at the already-closed signal candle.
         - **Exit:** last available candle CLOSE of the same trading session. No overnight positions are held.
         - **Frequency:** maximum one completed trade per symbol per trading session.
         - **Volume gate:** cumulative session volume must already be at least the Global Settings threshold (default 20,000 shares) at the signal candle.
         - **Position size:** whole shares sized from the selected rupee capital per trade.
         - **Costs:** estimated round-trip charges and per-side slippage are editable. They are assumptions, not a broker contract-note calculation.
-        - **No stop-loss or target** is added because neither is part of the current combined scanner rules.
+        - **No stop-loss or target** is added because neither is part of the current strategy rules.
         """
     )
 
@@ -187,12 +212,14 @@ if run_backtest:
             charges_bps_round_trip=charges_bps,
             slippage_bps_per_side=slippage_bps,
             progress_callback=update_progress,
+            selected_strategy=selected_strategy,
         )
         st.session_state["historical_backtest_trades"] = trades
         st.session_state["historical_backtest_stats"] = stats
         st.session_state["historical_backtest_key"] = (
             selected_date.isoformat(),
             timeframe,
+            selected_strategy,
             tuple(selected_symbols),
         )
         progress.progress(1.0, text="Backtest completed")
@@ -206,6 +233,7 @@ if run_backtest:
 result_key = (
     selected_date.isoformat() if isinstance(selected_date, date) else "",
     timeframe,
+    selected_strategy,
     tuple(selected_symbols),
 )
 if st.session_state.get("historical_backtest_key") == result_key:
@@ -214,7 +242,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
     trade_frame = pd.DataFrame(trades)
 
     st.divider()
-    st.subheader("Backtest results")
+    st.subheader(f"Backtest results · {strategy_labels[selected_strategy]}")
 
     if not trade_frame.empty:
         trade_frame = trade_frame.sort_values(["Exit Time", "Symbol"]).reset_index(drop=True)
@@ -293,7 +321,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
         st.download_button(
             "Download trade log CSV",
             data=trade_frame.to_csv(index=False).encode("utf-8"),
-            file_name=f"combined_intraday_backtest_{selected_date}_{timeframe}.csv",
+            file_name=f"{ {COMBINED_STRATEGY: 'combined', VWAP_STRATEGY: 'vwap_pullback', BREAKOUT_STRATEGY: 'impulse_breakout'}[selected_strategy] }_backtest_{selected_date}_{timeframe}.csv",
             mime="text/csv",
             use_container_width=True,
         )
@@ -304,6 +332,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
     with st.expander("Backtest diagnostics", expanded=True):
         st.write(
             {
+                "Selected strategy": stats.get("selected_strategy", selected_strategy),
                 "Symbols selected": stats.get("symbols_total", 0),
                 "Symbols processed": stats.get("symbols_processed", 0),
                 "Signals detected": counts.get("signals_detected", 0),
