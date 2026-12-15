@@ -182,3 +182,62 @@ def get_recent_signals(limit: int = 10) -> list[dict[str, object]]:
             (limit,),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+
+def record_scan_run(
+    *,
+    selected_date: str,
+    started_at: str,
+    completed_at: str,
+    status: str,
+    symbols_scanned: int,
+    matches_found: int,
+    message: str = "",
+) -> None:
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO scan_runs(
+                market, timeframe, started_at, completed_at, status,
+                symbols_scanned, matches_found, message
+            )
+            VALUES ('NSE', '1D', ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                started_at,
+                completed_at,
+                status,
+                int(symbols_scanned),
+                int(matches_found),
+                f"Selected session: {selected_date}. {message}".strip(),
+            ),
+        )
+
+
+def save_scan_signals(matches: list[dict[str, object]], selected_date: str) -> int:
+    if not matches:
+        return 0
+
+    now = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(timespec="seconds")
+    saved = 0
+    with get_connection() as connection:
+        for row in matches:
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO signals(
+                    market, symbol, signal_type, timeframe, pattern_name,
+                    signal_date, close_price, created_at
+                )
+                VALUES ('NSE', ?, ?, '1D', 'BULLISH_SWING_STRUCTURE_HH_HL', ?, ?, ?)
+                """,
+                (
+                    str(row["Symbol"]),
+                    str(row["Stage"]).upper().replace(" ", "_"),
+                    selected_date,
+                    float(row["Close"]),
+                    now,
+                ),
+            )
+            saved += cursor.rowcount
+    return saved
