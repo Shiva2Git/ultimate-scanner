@@ -240,3 +240,71 @@ def save_scan_signals(matches: list[dict[str, object]], selected_date: str) -> i
             )
             saved += cursor.rowcount
     return saved
+
+
+
+def record_intraday_scan_run(
+    *,
+    selected_date: str,
+    timeframe: str,
+    started_at: str,
+    completed_at: str,
+    status: str,
+    symbols_scanned: int,
+    matches_found: int,
+    message: str = "",
+) -> None:
+    if timeframe not in {"5m", "15m"}:
+        raise ValueError("Intraday timeframe must be 5m or 15m.")
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO scan_runs(
+                market, timeframe, started_at, completed_at, status,
+                symbols_scanned, matches_found, message
+            )
+            VALUES ('NSE', ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                timeframe,
+                started_at,
+                completed_at,
+                status,
+                int(symbols_scanned),
+                int(matches_found),
+                f"Selected session: {selected_date}. {message}".strip(),
+            ),
+        )
+
+
+def save_intraday_scan_signals(
+    matches: list[dict[str, object]],
+    selected_date: str,
+) -> int:
+    if not matches:
+        return 0
+
+    now = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(timespec="seconds")
+    saved = 0
+    with get_connection() as connection:
+        for row in matches:
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO signals(
+                    market, symbol, signal_type, timeframe, pattern_name,
+                    signal_date, close_price, created_at
+                )
+                VALUES ('NSE', ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(row["Symbol"]),
+                    f"{row['Strategy Key']}_{row['Side']}",
+                    str(row["Timeframe"]),
+                    str(row["Strategy"]),
+                    selected_date,
+                    float(row["Entry"]),
+                    now,
+                ),
+            )
+            saved += cursor.rowcount
+    return saved
