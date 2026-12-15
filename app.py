@@ -28,7 +28,7 @@ pages = {
         ),
         st.Page(
             "pages/3_Intraday_Scanner.py",
-            title="Intraday Strategy Scanner",
+            title="NSE Pattern Scanner",
             icon="⚡",
         ),
         st.Page(
