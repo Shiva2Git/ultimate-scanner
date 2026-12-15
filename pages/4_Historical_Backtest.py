@@ -54,6 +54,11 @@ strategy_descriptions = {
     VWAP_STRATEGY: "Only VWAP Pullback Continuation signals are tested. Impulse Breakout signals are ignored.",
     BREAKOUT_STRATEGY: "Only Impulse & Consolidation Breakout signals are tested, including the impulse-body 38.2% consolidation-close rule. VWAP Pullback signals are ignored.",
 }
+strategy_file_tags = {
+    COMBINED_STRATEGY: "combined",
+    VWAP_STRATEGY: "vwap_pullback",
+    BREAKOUT_STRATEGY: "impulse_breakout",
+}
 selected_strategy = st.selectbox(
     "Strategy to test",
     options=strategy_options,
@@ -321,7 +326,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
         st.download_button(
             "Download trade log CSV",
             data=trade_frame.to_csv(index=False).encode("utf-8"),
-            file_name=f"{ {COMBINED_STRATEGY: 'combined', VWAP_STRATEGY: 'vwap_pullback', BREAKOUT_STRATEGY: 'impulse_breakout'}[selected_strategy] }_backtest_{selected_date}_{timeframe}.csv",
+            file_name=f"{strategy_file_tags[selected_strategy]}_backtest_{selected_date}_{timeframe}.csv",
             mime="text/csv",
             use_container_width=True,
         )
