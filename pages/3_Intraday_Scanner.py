@@ -286,8 +286,8 @@ if st.session_state.get("intraday_result_key") == current_result_key:
     st.subheader(f"{result_heading} · {selected_date.strftime('%d %B %Y')}")
     m1, m2, m3 = st.columns(3)
     m1.metric("Timeframes scanned", len(stats_by_timeframe))
-    m2.metric("Signals found", len(matches))
-    m3.metric("New signals saved", st.session_state.get("intraday_saved", 0))
+    m2.metric("Patterns found" if pattern_watchlist else "Signals found", len(matches))
+    m3.metric("New records saved", st.session_state.get("intraday_saved", 0))
 
     if matches:
         columns = [
@@ -330,7 +330,7 @@ if st.session_state.get("intraday_result_key") == current_result_key:
             },
         )
         st.download_button(
-            "Download pattern list CSV",
+            "Download pattern list CSV" if pattern_watchlist else "Download signal list CSV",
             data=results.to_csv(index=False).encode("utf-8"),
             file_name=f"nse_pattern_list_{selected_date}_{'-'.join(selected_timeframes)}.csv",
             mime="text/csv",
