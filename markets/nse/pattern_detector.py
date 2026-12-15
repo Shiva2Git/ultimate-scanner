@@ -46,8 +46,8 @@ def detect_three_candle_impulse_consolidation(
     max_impulse_upper_wick_pct: float = 20.0,
     max_impulse_lower_wick_pct: float = 20.0,
     max_consolidation_body_pct: float = 40.0,
-    max_consolidation_upper_wick_pct: float = 30.0,
-    max_consolidation_lower_wick_pct: float = 30.0,
+    max_consolidation_upper_wick_pct: float = 50.0,
+    max_consolidation_lower_wick_pct: float = 50.0,
 ) -> dict[str, object] | None:
     """
     Detect the requested three-session NSE daily candle pattern.
@@ -132,7 +132,5 @@ def detect_three_candle_impulse_consolidation(
         "candle_3_body_pct": round(float(consolidation_2["body_pct"]), 2),
         "candle_3_upper_wick_pct": round(float(consolidation_2["upper_wick_pct"]), 2),
         "candle_3_lower_wick_pct": round(float(consolidation_2["lower_wick_pct"]), 2),
-        "candle_1_high": round(float(rows[0]["High"]), 2),
-        "candle_1_low": round(float(rows[0]["Low"]), 2),
         "close_price": round(float(rows[2]["Close"]), 2),
     }
