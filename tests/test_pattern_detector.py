@@ -62,6 +62,14 @@ class ThreeCandlePatternTests(unittest.TestCase):
         self.assertIsNotNone(pattern)
         self.assertEqual(failures, [])
 
+    def test_accepts_both_consolidation_candles_bullish(self) -> None:
+        frame = make_valid_pattern()
+        frame.iloc[1, frame.columns.get_loc("Close")] = 104.1
+        frame.iloc[2, frame.columns.get_loc("Close")] = 103.8
+        pattern, failures = analyze_three_candle_impulse_consolidation(frame)
+        self.assertIsNotNone(pattern)
+        self.assertEqual(failures, [])
+
     def test_rejects_doji_consolidation_candle(self) -> None:
         frame = make_valid_pattern()
         frame.iloc[1, frame.columns.get_loc("Close")] = frame.iloc[1]["Open"]
