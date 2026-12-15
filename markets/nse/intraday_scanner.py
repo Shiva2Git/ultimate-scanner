@@ -172,7 +172,7 @@ def scan_intraday_universe(
     enabled_strategies: list[str],
     min_price: float = 0.0,
     max_price: float = float("inf"),
-    batch_size: int = 25,
+    batch_size: int = 50,
     download_threads: int = 4,
     progress_callback: Callable[[int, int, str], None] | None = None,
     now: datetime | None = None,
