@@ -1,6 +1,14 @@
 import pandas as pd
 import yfinance as yf
-from datetime import timedelta
+from datetime import timedelta, datetime
+import sqlite3
+import io
+import zlib
+import logging
+
+BATCH_SIZE = 40
+DOWNLOAD_THREADS = 8
+log = logging.getLogger(__name__)
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -57,16 +65,57 @@ def detect(f, settings):
 
 def batches(day,tf):
     symbols=universe()
-    for i in range(0,len(symbols),40):
-        names=symbols[i:i+40]
+    historical=day<datetime.now(IST).date()
+    cache=None
+    if historical:
         try:
-            raw=yf.download([s+".NS" for s in names],start=day-timedelta(days=90 if tf=="1d" else 30 if tf=="1h" else 10),end=day+timedelta(days=1),interval=tf,group_by="ticker",auto_adjust=False,threads=4,progress=False)
-            for s in names:
+            cache=sqlite3.connect("historical_candles.sqlite",timeout=30)
+            cache.execute("CREATE TABLE IF NOT EXISTS candles (day TEXT, tf TEXT, symbol TEXT, data BLOB, PRIMARY KEY(day,tf,symbol))")
+        except sqlite3.Error:
+            if cache is not None: cache.close()
+            cache=None
+    try:
+        for i in range(0,len(symbols),BATCH_SIZE):
+            names=symbols[i:i+BATCH_SIZE]
+            frames={}
+            if cache is not None:
                 try:
-                    f=raw[s+".NS"].dropna(subset=["Open","High","Low","Close","Volume"]).copy()
-                    if f.index.tz is None: f.index=f.index.tz_localize(IST)
-                    else: f.index=f.index.tz_convert(IST)
-                    yield s,indicators(f.sort_index(),tf)
-                except (KeyError,ValueError): yield s,None
-        except Exception:
-            for s in names: yield s,None
+                    marks=",".join("?" for _ in names)
+                    for symbol,blob in cache.execute(f"SELECT symbol,data FROM candles WHERE day=? AND tf=? AND symbol IN ({marks})",(str(day),tf,*names)):
+                        try:
+                            f=pd.read_json(io.StringIO(zlib.decompress(blob).decode()),orient="split",convert_dates=False)
+                            f.index=pd.to_datetime(f.index,utc=True).tz_convert(IST)
+                            frames[symbol]=f
+                        except Exception:
+                            log.warning("Invalid cached candles for %s",symbol)
+                except sqlite3.Error:
+                    log.warning("Historical cache read failed")
+            missing=[s for s in names if s not in frames]
+            if missing:
+                try:
+                    raw=yf.download([s+".NS" for s in missing],start=day-timedelta(days=90 if tf=="1d" else 30 if tf=="1h" else 10),end=day+timedelta(days=1),interval=tf,group_by="ticker",auto_adjust=False,threads=DOWNLOAD_THREADS,progress=False,timeout=15)
+                except Exception:
+                    raw=pd.DataFrame()
+                writes=[]
+                for symbol in missing:
+                    try:
+                        f=raw[symbol+".NS"].dropna(subset=["Open","High","Low","Close","Volume"]).copy()
+                        if f.index.tz is None: f.index=f.index.tz_localize(IST)
+                        else: f.index=f.index.tz_convert(IST)
+                        f=f.sort_index()
+                        frames[symbol]=f
+                        if cache is not None and not f.empty and day in f.index.date:
+                            writes.append((str(day),tf,symbol,zlib.compress(f.to_json(orient="split",date_format="iso",double_precision=15).encode())))
+                    except (KeyError,ValueError,AttributeError):
+                        frames[symbol]=None
+                if cache is not None and writes:
+                    try:
+                        cache.executemany("INSERT OR REPLACE INTO candles VALUES (?,?,?,?)",writes)
+                        cache.commit()
+                    except sqlite3.Error:
+                        cache.rollback()
+            for symbol in names:
+                f=frames.get(symbol)
+                yield symbol,indicators(f,tf) if f is not None and not f.empty else None
+    finally:
+        if cache is not None: cache.close()
