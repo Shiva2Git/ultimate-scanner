@@ -55,7 +55,7 @@ def analyze_three_candle_impulse_consolidation(
     Analyze the requested three-session NSE daily candle pattern.
 
     Candle 1: bullish, 3%-5% open-to-close gain, body >=60%, each wick <=20%.
-    Candles 2 and 3: bearish, body <=40%, each wick <=50%.
+    Candles 2 and 3: bullish or bearish, body <=40%, each wick <=50%.
 
     Returns the pattern (when valid) and every rule violated. Failure counts
     may overlap because one stock can violate multiple candle conditions.
@@ -93,8 +93,8 @@ def analyze_three_candle_impulse_consolidation(
         if not shape["valid"]:
             failures.append(f"Candle {candle_number}: invalid high-low range")
             return
-        if not shape["bearish"]:
-            failures.append(f"Candle {candle_number}: not bearish")
+        if not (shape["bullish"] or shape["bearish"]):
+            failures.append(f"Candle {candle_number}: must be bullish or bearish, not a doji")
         if float(shape["body_pct"]) > max_consolidation_body_pct:
             failures.append(f"Candle {candle_number}: body above 40%")
         if float(shape["upper_wick_pct"]) > max_consolidation_upper_wick_pct:
@@ -112,7 +112,7 @@ def analyze_three_candle_impulse_consolidation(
     rows = [frame.iloc[position] for position in range(3)]
 
     pattern = {
-        "pattern_name": "3-Day Bullish Impulse + 2-Day Bearish Consolidation",
+        "pattern_name": "3-Day Bullish Impulse + 2-Day Consolidation",
         "pattern_stage": "Three-Candle Pattern Formed",
         "candle_1_date": dates[0],
         "candle_2_date": dates[1],
