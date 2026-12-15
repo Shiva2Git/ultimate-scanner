@@ -26,6 +26,10 @@ The scanner tests the last three available daily trading sessions ending on the 
 
 Price and volume filters are applied to Candle 3 using Global Settings. The scan does not require a breakout. It does not inspect candles after the selected scan date.
 
+## Yahoo download performance
+
+The Day Candle Scanner requests daily history in 50-symbol groups, with up to eight concurrent yfinance download workers. Successful symbol/date-range results are cached in the running app for six hours; empty symbol results are cached for twenty minutes. Temporary batch failures are retried and are not cached. Missing Yahoo ticker data is reported separately from request failures.
+
 ## Run locally
 
 ```bash
