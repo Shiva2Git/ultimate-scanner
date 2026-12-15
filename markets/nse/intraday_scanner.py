@@ -140,6 +140,8 @@ def _prepare_symbol_history(
     minutes = TIMEFRAME_MINUTES[timeframe]
     bar_end = frame.index + pd.Timedelta(minutes=minutes)
     market_close = frame.index.normalize() + pd.Timedelta(hours=15, minutes=30)
+    if timeframe == "1h":
+        bar_end = bar_end.where(bar_end <= market_close, market_close)
     completed_mask = bar_end <= market_close
     if selected_date == local_now.date():
         completed_mask = completed_mask & (bar_end <= local_now)
