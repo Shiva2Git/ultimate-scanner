@@ -40,13 +40,21 @@ def simulate_symbol_trades(
     """Simulate combined-strategy BUY signals with next-bar entries and same-session exits."""
     if timeframe not in TIMEFRAME_MINUTES:
         raise ValueError("Timeframe must be 5m or 15m.")
+    empty_stats = {
+        "signals_detected": 0,
+        "low_volume_sessions": 0,
+        "price_rejections": 0,
+        "no_entry_bar": 0,
+        "untradable": 0,
+        "no_session_data": 0,
+    }
     if candles is None or candles.empty:
-        return [], {"signals_detected": 0, "low_volume_sessions": 0, "price_rejections": 0, "no_entry_bar": 0, "untradable": 0}
+        return [], empty_stats
 
     frame = add_intraday_indicators(candles)
     frame = frame[frame.index.date <= end_date]
     if frame.empty:
-        return [], {"signals_detected": 0, "low_volume_sessions": 0, "price_rejections": 0, "no_entry_bar": 0, "untradable": 0}
+        return [], empty_stats
 
     session_last_index: dict[date, int] = {}
     session_max_volume: dict[date, int] = {}
@@ -63,13 +71,20 @@ def simulate_symbol_trades(
         if start_date <= session <= end_date and volume < minimum_session_volume
     )
 
+    has_selected_session = any(
+        start_date <= session <= end_date for session in session_last_index
+    )
     stats = {
         "signals_detected": 0,
         "low_volume_sessions": low_volume_sessions,
         "price_rejections": 0,
         "no_entry_bar": 0,
         "untradable": 0,
+        "no_session_data": 0 if has_selected_session else 1,
     }
+    if not has_selected_session:
+        return [], stats
+
     trades: list[dict[str, object]] = []
     traded_sessions: set[date] = set()
 
@@ -194,6 +209,10 @@ def run_intraday_backtest(
         raise ValueError("Timeframe must be 5m or 15m.")
     if start_date > end_date:
         raise ValueError("Backtest start date must not be after the end date.")
+    if (end_date - start_date).days > 48:
+        raise ValueError("Backtest range cannot exceed 49 calendar dates.")
+    if batch_size < 1 or download_threads < 1:
+        raise ValueError("Batch size and download threads must be positive.")
     if minimum_session_volume < 0 or capital_per_trade <= 0:
         raise ValueError("Volume threshold must be non-negative and trade capital must be positive.")
     if min_price < 0 or max_price <= min_price:
@@ -211,6 +230,7 @@ def run_intraday_backtest(
     errors: list[str] = []
     totals = {
         "no_data": 0,
+        "no_session_data": 0,
         "data_error": 0,
         "signals_detected": 0,
         "low_volume_sessions": 0,
@@ -232,16 +252,20 @@ def run_intraday_backtest(
                 f"Downloading {timeframe} batch {batch_number}/{len(batches)}",
             )
 
-        frames, batch_errors = fetch_intraday_ohlcv_batch(
-            batch_symbols,
-            interval=timeframe,
-            start=start_fetch,
-            end=end_fetch,
-            batch_size=batch_size,
-            download_threads=download_threads,
-            retries=2,
-            cache_ttl_seconds=6 * 60 * 60,
-        )
+        try:
+            frames, batch_errors = fetch_intraday_ohlcv_batch(
+                batch_symbols,
+                interval=timeframe,
+                start=start_fetch,
+                end=end_fetch,
+                batch_size=batch_size,
+                download_threads=download_threads,
+                retries=2,
+                cache_ttl_seconds=6 * 60 * 60,
+            )
+        except Exception as exc:
+            frames = {}
+            batch_errors = {symbol: str(exc) for symbol in batch_symbols}
 
         for symbol in batch_symbols:
             if symbol in batch_errors:
