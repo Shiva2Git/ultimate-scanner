@@ -1,37 +1,34 @@
 # Ultimate Scanner
 
-NSE-first market scanner built with Streamlit.
+NSE-first daily candle scanner built with Streamlit.
 
-## Initial scope
+## Application pages
 
-The first release contains exactly three application pages:
+The first phase contains exactly three pages:
 
 1. Main Dashboard
 2. Global Settings
 3. Day Candle Scanner
 
-The architecture is NSE-only for the first phase. A separate market adapter can be added for XAUUSD in a later phase without mixing its data or settings with NSE.
+The first phase supports NSE equities only. XAUUSD may be added later as a separate market module.
+
+## Daily market data
+
+Yahoo Finance is the required and only daily OHLCV source for this phase. NSE symbols are resolved using Yahoo Finance's .NS suffix. The daily data adapter is in markets/nse/data_provider.py.
 
 ## Run locally
 
-```bash
 pip install -r requirements.txt
 streamlit run app.py
-```
 
-## NSE data credentials
+## NSE symbol universe
 
-Add credentials to Streamlit secrets. Do not commit real credentials.
+Place the NSE equity-universe CSV at the configured path (default: equity_l.csv). EQ-series filtering is enabled by default.
 
-```toml
-DATA_APP_KEY = "your-angel-one-app-key"
-DATA_USER_ID = "your-angel-one-client-id"
-DATA_LOGIN_PIN = "your-angel-one-pin"
-DATA_OTP_SEED = "your-angel-one-totp-seed"
-```
+## Chart references
 
-Yahoo Finance is planned as the fallback data source. Daily candle detection rules and live data execution will be added after the scanner specification is finalized.
+Upload chart screenshots and reference images to the charts/ folder in this repository. Use PNG, JPG, JPEG or WEBP. Tell me the filenames or ask me to inspect the charts folder, and I can retrieve and analyse the images.
 
 ## Local storage
 
-Application settings, scan runs and signals use SQLite under `data/ultimate_scanner.db`.
+Application settings, scan runs and signals use SQLite under data/ultimate_scanner.db.
