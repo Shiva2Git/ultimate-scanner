@@ -21,8 +21,8 @@ Yahoo Finance is the only daily OHLCV data source in this phase. NSE symbols use
 The scanner tests the last three available daily trading sessions ending on the date selected in the date picker.
 
 - Candle 1: bullish; open-to-close gain between 3% and 5%; real body at least 60% of full high-low range; upper and lower wicks each at most 20%.
-- Candle 2: bearish; real body at most 40% of full range; each wick at most 50%.
-- Candle 3: same bearish small-body consolidation conditions as Candle 2.
+- Candle 2: bullish or bearish (doji not allowed); real body at most 40% of full range; each wick at most 50%.
+- Candle 3: independently bullish or bearish (doji not allowed); same small-body and wick limits as Candle 2.
 
 Price and volume filters are applied to Candle 3 using Global Settings. The scan does not require a breakout. It does not inspect candles after the selected scan date.
 
