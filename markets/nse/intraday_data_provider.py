@@ -145,7 +145,7 @@ def fetch_intraday_ohlcv_batch(
     interval: str,
     start: date | datetime | str,
     end: date | datetime | str,
-    batch_size: int = 25,
+    batch_size: int = 50,
     download_threads: int = 4,
     retries: int = 2,
     cache_ttl_seconds: int = 60,
