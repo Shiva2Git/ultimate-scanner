@@ -63,13 +63,17 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
     total=len(universe())
     completed=successful=failed=0
     started=monotonic()
+    last_update=started
     if progress: progress(total,completed,successful,failed,0.0,"")
     for symbol,f in batches(day,tf):
         completed+=1
         valid=f is not None and not f.empty
         successful+=int(valid)
         failed+=int(not valid)
-        if progress: progress(total,completed,successful,failed,monotonic()-started,symbol)
+        tick=monotonic()
+        if progress and (tick-last_update>=0.75 or completed==total):
+            progress(total,completed,successful,failed,tick-started,symbol)
+            last_update=tick
         if not valid: continue
         if tf=="1d":
             ends=f.index.normalize()+pd.Timedelta(hours=15,minutes=30)
