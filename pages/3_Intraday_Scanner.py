@@ -279,7 +279,7 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
             hide_index=True,
             column_config={
                 "Entry": st.column_config.NumberColumn(format="₹%.2f"),
-                "Session Volume": st.column_config.NumberColumn(format="%,d"),
+                "Session Volume": st.column_config.NumberColumn(format="%d"),
                 "EMA9": st.column_config.NumberColumn(format="₹%.3f"),
                 "EMA20": st.column_config.NumberColumn(format="₹%.3f"),
                 "VWAP": st.column_config.NumberColumn(format="₹%.3f"),
