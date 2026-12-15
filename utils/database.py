@@ -229,7 +229,7 @@ def save_scan_signals(matches: list[dict[str, object]], selected_date: str) -> i
                     market, symbol, signal_type, timeframe, pattern_name,
                     signal_date, close_price, created_at
                 )
-                VALUES ('NSE', ?, 'BULLISH_3_CANDLE_CONSOLIDATION', '1D', 'BULLISH_IMPULSE_3_TO_5_PLUS_2_BEARISH', ?, ?, ?)
+                VALUES ('NSE', ?, 'BULLISH_3_CANDLE_CONSOLIDATION', '1D', 'BULLISH_IMPULSE_3_TO_5_PLUS_2_CONSOLIDATION', ?, ?, ?)
                 """,
                 (
                     str(row["Symbol"]),
