@@ -10,12 +10,6 @@ if str(ROOT_DIR) not in sys.path:
 from utils.database import get_settings, init_db, save_settings
 from utils.ui import apply_global_styles, page_header
 
-st.set_page_config(
-    page_title="Global Settings | Ultimate Scanner",
-    page_icon="⚙️",
-    layout="wide",
-)
-
 init_db()
 apply_global_styles()
 settings = get_settings()
@@ -127,7 +121,6 @@ if submitted:
         st.success("Global settings saved.")
         st.rerun()
 
-st.write("")
 with st.expander("Required Angel One Streamlit Secrets"):
     st.code(
         '''DATA_APP_KEY = "your-app-key"
