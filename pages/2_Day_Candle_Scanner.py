@@ -10,12 +10,6 @@ if str(ROOT_DIR) not in sys.path:
 from utils.database import get_settings, init_db
 from utils.ui import apply_global_styles, page_header
 
-st.set_page_config(
-    page_title="Day Candle Scanner | Ultimate Scanner",
-    page_icon="🕯️",
-    layout="wide",
-)
-
 init_db()
 apply_global_styles()
 settings = get_settings()
