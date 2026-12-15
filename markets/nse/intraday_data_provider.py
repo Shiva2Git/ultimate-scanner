@@ -150,8 +150,8 @@ def fetch_intraday_ohlcv_batch(
     retries: int = 2,
     cache_ttl_seconds: int = 60,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
-    if interval not in {"5m", "15m"}:
-        raise ValueError("Intraday interval must be 5m or 15m.")
+    if interval not in {"5m", "15m", "1h"}:
+        raise ValueError("Intraday interval must be 5m, 15m or 1h.")
     if batch_size < 1 or download_threads < 1 or retries < 0:
         raise ValueError("Invalid batch size, thread count or retry count.")
 
