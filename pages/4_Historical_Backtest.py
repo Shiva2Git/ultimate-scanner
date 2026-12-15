@@ -27,8 +27,7 @@ settings = get_settings()
 today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
 latest_completed_date = today - timedelta(days=1)
 earliest_date = today - timedelta(days=49)
-default_end = latest_completed_date
-default_start = max(earliest_date, default_end - timedelta(days=13))
+default_date = latest_completed_date
 
 page_header(
     "Intraday Historical Backtest",
@@ -37,7 +36,7 @@ page_header(
 )
 
 st.info(
-    "Yahoo Finance intraday history is limited. This page supports recent history only and uses a 10-calendar-day indicator warm-up before your selected start date."
+    "Choose one completed trading date. Yahoo Finance intraday history is limited; the backtester automatically downloads 10 calendar days before your selected date to warm up EMA, ATR and relative-volume calculations."
 )
 
 with st.expander("Backtest execution assumptions", expanded=True):
@@ -68,30 +67,33 @@ if universe_warning:
 
 date_col, timeframe_col = st.columns([1.5, 1])
 with date_col:
-    selected_range = st.date_input(
-        "Historical date range",
-        value=(default_start, default_end),
+    selected_date = st.date_input(
+        "Trading date",
+        value=default_date,
         min_value=earliest_date,
         max_value=latest_completed_date,
-        help="Select completed sessions only. The maximum lookback leaves room for EMA, ATR and relative-volume warm-up data.",
+        help="Choose one completed NSE trading session. The backtester uses only this date for signals and trades.",
     )
 with timeframe_col:
     timeframe = st.selectbox("Chart timeframe", options=TIMEFRAMES, index=0)
 
-if isinstance(selected_range, (tuple, list)) and len(selected_range) == 2:
-    start_date, end_date = selected_range
-else:
-    start_date = selected_range
-    end_date = selected_range
+start_date = selected_date
+end_date = selected_date
 
 symbol_col, capital_col = st.columns([2, 1])
 with symbol_col:
+    default_symbols = symbols[: min(10, MAX_BACKTEST_SYMBOLS)]
     selected_symbols = st.multiselect(
         "NSE EQ stocks to test",
         options=symbols,
-        default=[],
-        help=f"Choose up to {MAX_BACKTEST_SYMBOLS} symbols. Use the search field to find stocks in the equity universe.",
+        default=default_symbols,
+        help=f"Choose up to {MAX_BACKTEST_SYMBOLS} symbols. The first 10 symbols are preselected so you can run a test immediately; change the selection as needed.",
     )
+    if default_symbols:
+        st.caption(f"{len(default_symbols)} symbols preselected for a quick first run. You can add or remove symbols.")
+    elif not symbols:
+        st.error("No NSE symbols were loaded. Check the equity_l.csv file and Global Settings.")
+
 with capital_col:
     capital_per_trade = st.number_input(
         "Capital per trade (₹)",
@@ -127,17 +129,15 @@ with cost_col3:
 min_price = float(settings.get("min_price", "150"))
 max_price = float(settings.get("max_price", "3000"))
 st.caption(
+    f"Selected date: {selected_date.strftime('%d %B %Y')} · "
     f"Global price filter: ₹{min_price:,.2f}–₹{max_price:,.2f} · "
     f"Minimum session volume: {minimum_session_volume:,} shares · "
     "Same rules as the live Intraday Strategy Scanner."
 )
 
 date_valid = (
-    isinstance(start_date, date)
-    and isinstance(end_date, date)
-    and start_date <= end_date
-    and start_date >= earliest_date
-    and end_date <= latest_completed_date
+    isinstance(selected_date, date)
+    and earliest_date <= selected_date <= latest_completed_date
 )
 symbol_valid = 0 < len(selected_symbols) <= MAX_BACKTEST_SYMBOLS
 
@@ -184,8 +184,7 @@ if run_backtest:
         st.session_state["historical_backtest_trades"] = trades
         st.session_state["historical_backtest_stats"] = stats
         st.session_state["historical_backtest_key"] = (
-            start_date.isoformat(),
-            end_date.isoformat(),
+            selected_date.isoformat(),
             timeframe,
             tuple(selected_symbols),
         )
@@ -198,8 +197,7 @@ if run_backtest:
         progress_text.error(f"Historical backtest failed: {exc}")
 
 result_key = (
-    start_date.isoformat() if isinstance(start_date, date) else "",
-    end_date.isoformat() if isinstance(end_date, date) else "",
+    selected_date.isoformat() if isinstance(selected_date, date) else "",
     timeframe,
     tuple(selected_symbols),
 )
@@ -288,7 +286,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
         st.download_button(
             "Download trade log CSV",
             data=trade_frame.to_csv(index=False).encode("utf-8"),
-            file_name=f"combined_intraday_backtest_{start_date}_{end_date}_{timeframe}.csv",
+            file_name=f"combined_intraday_backtest_{selected_date}_{timeframe}.csv",
             mime="text/csv",
             use_container_width=True,
         )
@@ -307,7 +305,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
                 "Price-filter rejections": counts.get("price_rejections", 0),
                 "Signals without a same-session entry bar": counts.get("no_entry_bar", 0),
                 "Untradable position size": counts.get("untradable", 0),
-                "No candles in selected date range": counts.get("no_session_data", 0),
+                "No candles on selected date": counts.get("no_session_data", 0),
                 "Yahoo data errors": counts.get("data_error", 0),
                 "No Yahoo data": counts.get("no_data", 0),
             }
@@ -315,4 +313,4 @@ if st.session_state.get("historical_backtest_key") == result_key:
         for error in stats.get("errors", []):
             st.text(error)
 elif st.session_state.get("historical_backtest_trades") is None:
-    st.info("Choose the date range, timeframe and EQ symbols, then run the backtest.")
+    st.info("Choose one trading date and timeframe. Ten EQ symbols are preselected so you can run the backtest immediately.")
