@@ -119,6 +119,20 @@ def simulate_symbol_trades(
             timeframe=timeframe,
             enabled_strategies=[selected_strategy],
         )
+
+        # Enforce the picker selection at the backtest boundary as well as
+        # passing it into the detector. This prevents unrelated setup results
+        # from entering the report if a caller or stale detector returns them.
+        if selected_strategy == COMBINED_STRATEGY:
+            signals = [
+                signal for signal in signals
+                if signal.get("Strategy") == COMBINED_STRATEGY
+            ]
+        else:
+            signals = [
+                signal for signal in signals
+                if signal.get("Strategy") == selected_strategy
+            ]
         if not signals:
             continue
 
@@ -173,6 +187,7 @@ def simulate_symbol_trades(
                 "Symbol": symbol,
                 "Date": session.isoformat(),
                 "Timeframe": timeframe,
+                "Selected Strategy": selected_strategy,
                 "Setup": str(setup),
                 "Signal Time": signal_time.isoformat(),
                 "Signal Close": round(signal_close, 4),
