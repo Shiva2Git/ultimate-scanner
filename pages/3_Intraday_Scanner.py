@@ -44,7 +44,7 @@ st.markdown(
     <div class="panel">
       <p><span class="eyebrow">INTRADAY TREND FRAMEWORK</span></p>
       <h4 style="margin:8px 0 5px">EMA 9 · EMA 20 · Session VWAP</h4>
-      <p class="muted">Two independent strategies · 5-minute and 15-minute charts · BUY and SELL setups · Signals only after the trigger candle has closed.</p>
+      <p class="muted">Two independent BUY-only strategies · 5-minute and 15-minute charts · Signals only after the trigger candle has closed.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -107,8 +107,6 @@ with st.expander("Strategy 1 · VWAP Pullback Continuation"):
         2. The previous candle pulls back into the VWAP area: its low reaches within 0.20 ATR above VWAP or penetrates no more than 0.50 ATR below it.
         3. The latest completed candle is bullish, closes above the pullback candle high, EMA 9 and VWAP, and its volume is at least the previous 20-bar average.
 
-        **SELL setup:** the exact inverse: EMA 9 below EMA 20, EMA 20 falling, a pullback into the VWAP area from below, then a bearish close below the pullback candle low, EMA 9 and VWAP.
-
         The trigger is the close of the confirmation candle. A wick touch alone does not generate a signal.
         """
     )
@@ -122,8 +120,6 @@ with st.expander("Strategy 2 · Impulse and Consolidation Breakout"):
         3. The impulse is followed by 1–5 consolidation candles. Each consolidation candle has body no more than 50% of its range and range no more than 75% of the impulse range. The pullback must hold around or above the impulse midpoint and remain below the impulse high.
         4. The latest completed candle must be bullish, have a real body at least 50% of its range, and close above the consolidation high, EMA 9 and VWAP, with volume at least 1.2 × the previous 20-bar average.
 
-        **SELL setup:** the inverse rules using a bearish impulse, consolidation below the impulse midpoint, and a bearish close below the consolidation low, EMA 9 and VWAP. The breakout candle body must also be at least 50% of its range and volume at least 1.2 × the previous 20-bar average.
-
         Consolidation candles may be bullish or bearish and must be from the same trading session as the impulse and breakout. The breakout candle must close beyond the consolidation boundary; an intrabar wick break is not enough.
         """
     )
@@ -136,7 +132,7 @@ with st.expander("Indicator and data rules"):
         - ATR(14) is used to size the impulse and VWAP pullback zone.
         - Relative volume compares the current candle with the average volume of the preceding 20 candles.
         - The current unfinished candle is excluded. Only completed 5m/15m candles can trigger a signal.
-        - Both long (BUY) and short (SELL) conditions are scanned.
+        - BUY setups only are scanned. SELL and short conditions are ignored.
         """
     )
 
