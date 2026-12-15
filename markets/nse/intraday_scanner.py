@@ -7,13 +7,18 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from markets.nse.data_provider import fetch_daily_ohlcv_batch
 from markets.nse.intraday_data_provider import fetch_intraday_ohlcv_batch
 from markets.nse.intraday_indicators import add_intraday_indicators
-from markets.nse.intraday_strategies import evaluate_intraday_strategies
+from markets.nse.intraday_strategies import (
+    detect_impulse_consolidation_pattern,
+    evaluate_intraday_strategies,
+)
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
-TIMEFRAME_MINUTES = {"5m": 5, "15m": 15}
+TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
+ALL_TIMEFRAMES = ["1D", "1h", "15m", "5m"]
 
 
 def load_intraday_universe(
@@ -108,15 +113,39 @@ def _prepare_symbol_history(
     if frame.empty:
         return pd.DataFrame(), "no_selected_session"
 
+    local_now = _local_now(now)
+    if timeframe == "1D":
+        # Daily data contains one candle per session. During market hours, do
+        # not use today's still-forming daily candle; use the previous close.
+        if selected_date == local_now.date() and local_now.time() < datetime.strptime("15:30", "%H:%M").time():
+            frame = frame[frame.index.date < selected_date]
+        if frame.empty:
+            return pd.DataFrame(), "no_selected_session"
+
+        try:
+            prepared = add_intraday_indicators(frame)
+        except Exception as exc:
+            return pd.DataFrame(), f"indicator_error: {exc}"
+
+        latest = prepared.iloc[-1]
+        required = ["EMA9", "EMA20", "ATR14", "AVG_VOLUME20", "REL_VOLUME", "BODY_PCT"]
+        if any(pd.isna(latest.get(column)) for column in required):
+            return pd.DataFrame(), "indicators_not_ready"
+        return prepared, None
+
     available_session = frame[frame.index.date == selected_date]
     if available_session.empty:
         return pd.DataFrame(), "no_selected_session"
 
     minutes = TIMEFRAME_MINUTES[timeframe]
-    if selected_date == _local_now(now).date():
-        current_time = _local_now(now)
-        bar_end = frame.index + pd.Timedelta(minutes=minutes)
-        frame = frame[bar_end <= current_time]
+    bar_end = frame.index + pd.Timedelta(minutes=minutes)
+    market_close = frame.index.normalize() + pd.Timedelta(hours=15, minutes=30)
+    frame = frame[bar_end <= market_close]
+
+    if selected_date == local_now.date():
+        frame = frame[bar_end.loc[frame.index] <= local_now] if hasattr(bar_end, "loc") else frame[
+            (frame.index + pd.Timedelta(minutes=minutes)) <= local_now
+        ]
 
     session = frame[frame.index.date == selected_date]
     if session.empty:
@@ -152,9 +181,10 @@ def scan_intraday_universe(
     download_threads: int = 4,
     progress_callback: Callable[[int, int, str], None] | None = None,
     now: datetime | None = None,
+    pattern_watchlist: bool = False,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
-    if timeframe not in TIMEFRAME_MINUTES:
-        raise ValueError("Timeframe must be 5m or 15m.")
+    if timeframe not in {*TIMEFRAME_MINUTES, "1D"}:
+        raise ValueError("Timeframe must be 1D, 1h, 15m or 5m.")
     if batch_size < 1:
         raise ValueError("Batch size must be at least 1.")
     if min_daily_volume < 0:
@@ -176,7 +206,13 @@ def scan_intraday_universe(
     total = len(symbols)
     completed = 0
 
-    start_date = selected_date - timedelta(days=10)
+    lookback_days = {
+        "1D": 90,
+        "1h": 30,
+        "15m": 10,
+        "5m": 10,
+    }[timeframe]
+    start_date = selected_date - timedelta(days=lookback_days)
     end_date = selected_date + timedelta(days=1)
     local_now = _local_now(now)
     cache_ttl = 60 if selected_date == local_now.date() else 6 * 60 * 60
@@ -192,16 +228,26 @@ def scan_intraday_universe(
             )
 
         try:
-            frames, batch_errors = fetch_intraday_ohlcv_batch(
-                batch_symbols,
-                interval=timeframe,
-                start=start_date,
-                end=end_date,
-                batch_size=batch_size,
-                download_threads=download_threads,
-                retries=2,
-                cache_ttl_seconds=cache_ttl,
-            )
+            if timeframe == "1D":
+                frames, batch_errors = fetch_daily_ohlcv_batch(
+                    batch_symbols,
+                    start=start_date,
+                    end=end_date,
+                    batch_size=batch_size,
+                    download_threads=download_threads,
+                    retries=2,
+                )
+            else:
+                frames, batch_errors = fetch_intraday_ohlcv_batch(
+                    batch_symbols,
+                    interval=timeframe,
+                    start=start_date,
+                    end=end_date,
+                    batch_size=batch_size,
+                    download_threads=download_threads,
+                    retries=2,
+                    cache_ttl_seconds=cache_ttl,
+                )
         except Exception as exc:
             frames = {}
             batch_errors = {symbol: str(exc) for symbol in batch_symbols}
@@ -233,17 +279,24 @@ def scan_intraday_universe(
                     elif not min_price <= last_close <= max_price:
                         counts["price_filter"] += 1
                     else:
-                        signals = evaluate_intraday_strategies(
-                            prepared,
-                            timeframe=timeframe,
-                            enabled_strategies=enabled_strategies,
-                        )
+                        if pattern_watchlist:
+                            pattern = detect_impulse_consolidation_pattern(
+                                prepared,
+                                timeframe=timeframe,
+                            )
+                            signals = [pattern] if pattern is not None else []
+                        else:
+                            signals = evaluate_intraday_strategies(
+                                prepared,
+                                timeframe=timeframe,
+                                enabled_strategies=enabled_strategies,
+                            )
                         if not signals:
                             counts["no_signal"] += 1
                         for signal in signals:
                             row = {
                                 "Symbol": symbol,
-                                "Date": selected_date.isoformat(),
+                                "Date": pd.Timestamp(signal.get("Candle Time", selected_date)).date().isoformat(),
                                 "Session Volume": session_volume,
                                 **signal,
                             }
@@ -269,7 +322,8 @@ def scan_intraday_universe(
         "errors": errors,
         "timeframe": timeframe,
         "minimum_daily_volume": min_daily_volume,
-        "download_mode": "Yahoo Finance intraday batch",
+        "pattern_watchlist": bool(pattern_watchlist),
+        "download_mode": "Yahoo Finance daily/intraday batch",
         "batch_size": batch_size,
         "download_threads": download_threads,
     }
