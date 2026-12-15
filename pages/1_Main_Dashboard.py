@@ -29,9 +29,9 @@ with market_col:
     )
 with timeframe_col:
     st.markdown(
-        '<div class="panel"><div class="eyebrow">SCAN TIMEFRAME</div>'
-        '<h3 style="margin:8px 0 2px">1 Day</h3>'
-        '<span class="muted">Daily OHLCV candles</span></div>',
+        '<div class="panel"><div class="eyebrow">DATA SOURCE</div>'
+        '<h3 style="margin:8px 0 2px">Yahoo Finance</h3>'
+        '<span class="muted">Daily OHLCV · 1D</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -59,15 +59,15 @@ with right:
     st.markdown(
         """
         <div class="panel">
-          <p><span class="eyebrow">DATA PIPELINE</span></p>
-          <h4>Angel One SmartAPI</h4>
-          <p class="muted">Primary market-data provider</p>
-          <hr style="border-color:rgba(148,163,184,.16)">
+          <p><span class="eyebrow">DAILY DATA PIPELINE</span></p>
           <h4>Yahoo Finance</h4>
-          <p class="muted">Fallback market-data provider</p>
+          <p class="muted">Only source for daily NSE OHLCV candles</p>
           <hr style="border-color:rgba(148,163,184,.16)">
           <h4>SQLite</h4>
           <p class="muted">Local settings, scan runs and signal records</p>
+          <hr style="border-color:rgba(148,163,184,.16)">
+          <h4>Chart references</h4>
+          <p class="muted">Repository charts/ folder</p>
         </div>
         """,
         unsafe_allow_html=True,
