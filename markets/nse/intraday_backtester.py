@@ -9,7 +9,12 @@ import pandas as pd
 
 from markets.nse.intraday_data_provider import fetch_intraday_ohlcv_batch
 from markets.nse.intraday_indicators import add_intraday_indicators
-from markets.nse.intraday_strategies import COMBINED_STRATEGY, evaluate_intraday_strategies
+from markets.nse.intraday_strategies import (
+    BREAKOUT_STRATEGY,
+    COMBINED_STRATEGY,
+    VWAP_STRATEGY,
+    evaluate_intraday_strategies,
+)
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 TIMEFRAME_MINUTES = {"5m": 5, "15m": 15}
@@ -36,10 +41,13 @@ def simulate_symbol_trades(
     capital_per_trade: float,
     charges_bps_round_trip: float,
     slippage_bps_per_side: float,
+    selected_strategy: str = COMBINED_STRATEGY,
 ) -> tuple[list[dict[str, object]], dict[str, int]]:
-    """Simulate combined-strategy BUY signals with next-bar entries and same-session exits."""
+    """Simulate the selected BUY strategy with next-bar entries and same-session exits."""
     if timeframe not in TIMEFRAME_MINUTES:
         raise ValueError("Timeframe must be 5m or 15m.")
+    if selected_strategy not in {COMBINED_STRATEGY, VWAP_STRATEGY, BREAKOUT_STRATEGY}:
+        raise ValueError("Select a supported intraday strategy.")
     empty_stats = {
         "signals_detected": 0,
         "low_volume_sessions": 0,
@@ -109,7 +117,7 @@ def simulate_symbol_trades(
         signals = evaluate_intraday_strategies(
             lookback,
             timeframe=timeframe,
-            enabled_strategies=[COMBINED_STRATEGY],
+            enabled_strategies=[selected_strategy],
         )
         if not signals:
             continue
@@ -203,6 +211,7 @@ def run_intraday_backtest(
     batch_size: int = 50,
     download_threads: int = 4,
     progress_callback: Callable[[int, int, str], None] | None = None,
+    selected_strategy: str = COMBINED_STRATEGY,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
     """Download recent Yahoo intraday candles and backtest the selected NSE symbols."""
     if timeframe not in TIMEFRAME_MINUTES:
@@ -211,6 +220,8 @@ def run_intraday_backtest(
         raise ValueError("Backtest start date must not be after the end date.")
     if (end_date - start_date).days > 48:
         raise ValueError("Backtest range cannot exceed 49 calendar dates.")
+    if selected_strategy not in {COMBINED_STRATEGY, VWAP_STRATEGY, BREAKOUT_STRATEGY}:
+        raise ValueError("Select a supported intraday strategy.")
     if batch_size < 1 or download_threads < 1:
         raise ValueError("Batch size and download threads must be positive.")
     if minimum_session_volume < 0 or capital_per_trade <= 0:
@@ -290,6 +301,7 @@ def run_intraday_backtest(
                             capital_per_trade=capital_per_trade,
                             charges_bps_round_trip=charges_bps_round_trip,
                             slippage_bps_per_side=slippage_bps_per_side,
+                            selected_strategy=selected_strategy,
                         )
                         matches.extend(symbol_trades)
                         for key in symbol_stats:
@@ -314,6 +326,7 @@ def run_intraday_backtest(
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "minimum_session_volume": minimum_session_volume,
+        "selected_strategy": selected_strategy,
         "capital_per_trade": capital_per_trade,
         "charges_bps_round_trip": charges_bps_round_trip,
         "slippage_bps_per_side": slippage_bps_per_side,
