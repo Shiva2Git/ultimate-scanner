@@ -52,7 +52,8 @@ The historical backtest uses the same combined BUY strategy detector as the live
 - Position quantity is the whole-share amount affordable from the selected capital per trade.
 - Estimated round-trip charges and per-side slippage are configurable and shown separately from gross P&L.
 - No stop-loss or target is added; this first backtest phase uses a same-session time exit.
-- Up to 100 symbols can be selected per run to keep Streamlit Cloud resource usage bounded.
+- Select one completed trading date per run; the engine fetches a 10-calendar-day warm-up before that date.
+- Up to 100 symbols can be selected per run. Ten symbols are preselected so the Run button is enabled immediately when the equity universe loads.
 
 Backtest outputs include net/gross P&L, win rate, profit factor, drawdown, an equity curve and a downloadable trade log. Results depend on Yahoo historical data quality and the explicit execution assumptions; they are not evidence of future profitability.
 
