@@ -53,9 +53,10 @@ def add_intraday_indicators(candles: pd.DataFrame) -> pd.DataFrame:
         window=20, min_periods=20
     ).mean()
 
-    full_range = (frame["High"] - frame["Low"]).replace(0, pd.NA)
+    full_range = frame["High"] - frame["Low"]
+    valid_range = full_range.where(full_range > 0)
     frame["BODY_PCT"] = (
-        (frame["Close"] - frame["Open"]).abs().div(full_range) * 100
+        (frame["Close"] - frame["Open"]).abs().div(valid_range) * 100
     )
     frame["RANGE"] = frame["High"] - frame["Low"]
     frame["REL_VOLUME"] = frame["Volume"].div(
