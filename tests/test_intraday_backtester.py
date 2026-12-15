@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from markets.nse.intraday_backtester import simulate_symbol_trades
+from markets.nse.intraday_strategies import BREAKOUT_STRATEGY
 
 
 class IntradayBacktesterTests(unittest.TestCase):
@@ -75,6 +76,52 @@ class IntradayBacktesterTests(unittest.TestCase):
         self.assertGreater(trade["Gross P&L"], trade["Net P&L"])
         self.assertGreater(trade["Charges"], 0)
         self.assertGreater(trade["Slippage"], 0)
+        self.assertEqual(stats["signals_detected"], 1)
+
+    def test_backtester_evaluates_only_the_selected_strategy(self) -> None:
+        candles = self.make_history()
+        signal_time = candles.index[-3]
+        fake_signal = {
+            "Strategy": BREAKOUT_STRATEGY,
+            "Strategy Key": "IMPULSE_CONSOLIDATION_BREAKOUT",
+            "Side": "BUY",
+            "Timeframe": "5m",
+            "Candle Time": signal_time.isoformat(),
+            "Entry": 100.0,
+            "Volume Ratio": 1.5,
+            "Reason": "Selected breakout strategy test.",
+        }
+        evaluated_strategies = []
+
+        def selected_strategy_detector(frame, **kwargs):
+            selected = kwargs.get("enabled_strategies")
+            evaluated_strategies.append(selected)
+            if frame.index[-1] == signal_time and selected == [BREAKOUT_STRATEGY]:
+                return [fake_signal]
+            return []
+
+        with patch(
+            "markets.nse.intraday_backtester.evaluate_intraday_strategies",
+            side_effect=selected_strategy_detector,
+        ):
+            trades, stats = simulate_symbol_trades(
+                candles,
+                "TEST",
+                timeframe="5m",
+                start_date=signal_time.date(),
+                end_date=signal_time.date(),
+                minimum_session_volume=20000,
+                min_price=1.0,
+                max_price=1000.0,
+                capital_per_trade=20000.0,
+                charges_bps_round_trip=6.0,
+                slippage_bps_per_side=5.0,
+                selected_strategy=BREAKOUT_STRATEGY,
+            )
+
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["Setup"], BREAKOUT_STRATEGY)
+        self.assertIn([BREAKOUT_STRATEGY], evaluated_strategies)
         self.assertEqual(stats["signals_detected"], 1)
 
     def test_ignores_signal_until_session_volume_reaches_threshold(self) -> None:
