@@ -33,10 +33,9 @@ def _volume_ratio_ok(row: pd.Series, minimum_ratio: float) -> bool:
     return pd.notna(ratio) and ratio >= minimum_ratio
 
 
-def _signal(
+def _buy_signal(
     *,
     strategy: str,
-    side: str,
     row: pd.Series,
     timeframe: str,
     reason: str,
@@ -45,7 +44,7 @@ def _signal(
     result: dict[str, Any] = {
         "Strategy": strategy,
         "Strategy Key": STRATEGY_KEYS[strategy],
-        "Side": side,
+        "Side": "BUY",
         "Timeframe": timeframe,
         "Candle Time": pd.Timestamp(row.name).isoformat(),
         "Entry": round(_number(row, "Close"), 2),
@@ -66,6 +65,7 @@ def detect_vwap_pullback_continuation(
     timeframe: str,
     minimum_relative_volume: float = 1.0,
 ) -> dict[str, Any] | None:
+    """Detect BUY-only VWAP pullback continuation after a bullish trend pullback."""
     if not _has_valid_indicators(frame, minimum_rows=23):
         return None
 
@@ -87,72 +87,43 @@ def detect_vwap_pullback_continuation(
     current_vwap = _number(current, "VWAP")
     previous_ema20 = _number(slope_reference, "EMA20")
     pullback_low = _number(pullback, "Low")
-    pullback_high = _number(pullback, "High")
     pullback_close = _number(pullback, "Close")
     pullback_low_zone = pullback_vwap - 0.50 * atr
     pullback_high_zone = pullback_vwap + 0.20 * atr
 
-    long_trend = (
+    bullish_trend = (
         current_ema9 > current_ema20
         and current_ema20 > previous_ema20
         and current_close > current_vwap
     )
-    long_pullback = (
+    vwap_pullback = (
         pullback_low <= pullback_high_zone
         and pullback_low >= pullback_low_zone
         and pullback_close >= pullback_low_zone
     )
-    long_confirmation = (
+    bullish_confirmation = (
         current_close > current_open
         and current_close > _number(pullback, "High")
         and current_close > current_ema9
         and current_close > current_vwap
         and _volume_ratio_ok(current, minimum_relative_volume)
     )
-    if long_trend and long_pullback and long_confirmation:
-        return _signal(
-            strategy=VWAP_STRATEGY,
-            side="BUY",
-            row=current,
-            timeframe=timeframe,
-            reason="EMA9 > EMA20, rising EMA20, VWAP held on pullback and bullish close above pullback high.",
-            extra={"Pullback VWAP": round(pullback_vwap, 3)},
-        )
 
-    long_downtrend = (
-        current_ema9 < current_ema20
-        and current_ema20 < previous_ema20
-        and current_close < current_vwap
-    )
-    short_pullback = (
-        pullback_high >= pullback_vwap - 0.20 * atr
-        and pullback_high <= pullback_vwap + 0.50 * atr
-        and pullback_close <= pullback_vwap + 0.50 * atr
-    )
-    short_confirmation = (
-        current_close < current_open
-        and current_close < _number(pullback, "Low")
-        and current_close < current_ema9
-        and current_close < current_vwap
-        and _volume_ratio_ok(current, minimum_relative_volume)
-    )
-    if long_downtrend and short_pullback and short_confirmation:
-        return _signal(
+    if bullish_trend and vwap_pullback and bullish_confirmation:
+        return _buy_signal(
             strategy=VWAP_STRATEGY,
-            side="SELL",
             row=current,
             timeframe=timeframe,
-            reason="EMA9 < EMA20, falling EMA20, VWAP rejected on pullback and bearish close below pullback low.",
+            reason="EMA9 > EMA20, EMA20 rising, VWAP held on pullback and bullish close above pullback high.",
             extra={"Pullback VWAP": round(pullback_vwap, 3)},
         )
 
     return None
 
 
-def _valid_impulse(
+def _valid_bullish_impulse(
     candle: pd.Series,
     *,
-    side: str,
     minimum_body_pct: float,
     minimum_body_atr: float,
     minimum_relative_volume: float,
@@ -169,9 +140,7 @@ def _valid_impulse(
         return False
     if not _volume_ratio_ok(candle, minimum_relative_volume):
         return False
-    if side == "BUY":
-        return _number(candle, "Close") > _number(candle, "Open")
-    return _number(candle, "Close") < _number(candle, "Open")
+    return _number(candle, "Close") > _number(candle, "Open")
 
 
 def detect_impulse_consolidation_breakout(
@@ -185,6 +154,7 @@ def detect_impulse_consolidation_breakout(
     maximum_consolidation_range_ratio: float = 0.75,
     minimum_relative_volume: float = 1.2,
 ) -> dict[str, Any] | None:
+    """Detect BUY-only bullish impulse, controlled consolidation and breakout."""
     if not _has_valid_indicators(frame, minimum_rows=25):
         return None
 
@@ -201,8 +171,9 @@ def detect_impulse_consolidation_breakout(
     )):
         return None
 
-    long_trend = current_ema9 > current_ema20 and current_close > current_vwap
-    short_trend = current_ema9 < current_ema20 and current_close < current_vwap
+    bullish_trend = current_ema9 > current_ema20 and current_close > current_vwap
+    if not bullish_trend:
+        return None
 
     for consolidation_count in range(1, maximum_consolidation_bars + 1):
         impulse_position = len(frame) - consolidation_count - 2
@@ -239,67 +210,34 @@ def detect_impulse_consolidation_breakout(
             continue
 
         consolidation_high = float(consolidation["High"].max())
-        consolidation_low = float(consolidation["Low"].min())
-        latest_relative_volume_ok = _volume_ratio_ok(
-            current, minimum_relative_volume
-        )
-        if not latest_relative_volume_ok or current_body_pct < 50.0:
+        if not _volume_ratio_ok(current, minimum_relative_volume):
+            continue
+        if current_body_pct < 50.0:
             continue
 
-        buy_impulse = _valid_impulse(
+        bullish_impulse = _valid_bullish_impulse(
             impulse,
-            side="BUY",
             minimum_body_pct=minimum_impulse_body_pct,
             minimum_body_atr=minimum_impulse_body_atr,
             minimum_relative_volume=minimum_relative_volume,
         )
         if (
-            long_trend
-            and buy_impulse
+            bullish_impulse
             and (consolidation["Low"] >= impulse_midpoint * 0.999).all()
             and (consolidation["High"] < _number(impulse, "High")).all()
             and current_close > current_open
             and current_close > consolidation_high
             and current_close > current_ema9
+            and current_close > current_vwap
         ):
-            return _signal(
+            return _buy_signal(
                 strategy=BREAKOUT_STRATEGY,
-                side="BUY",
                 row=current,
                 timeframe=timeframe,
-                reason="Strong bullish impulse, controlled consolidation and bullish close above the consolidation high with relative volume.",
+                reason="Strong bullish impulse, controlled consolidation and bullish close above consolidation high, EMA9 and VWAP with relative volume.",
                 extra={
                     "Consolidation Bars": consolidation_count,
                     "Breakout Level": round(consolidation_high, 3),
-                    "Impulse Date": pd.Timestamp(impulse.name).isoformat(),
-                },
-            )
-
-        sell_impulse = _valid_impulse(
-            impulse,
-            side="SELL",
-            minimum_body_pct=minimum_impulse_body_pct,
-            minimum_body_atr=minimum_impulse_body_atr,
-            minimum_relative_volume=minimum_relative_volume,
-        )
-        if (
-            short_trend
-            and sell_impulse
-            and (consolidation["High"] <= impulse_midpoint * 1.001).all()
-            and (consolidation["Low"] > _number(impulse, "Low")).all()
-            and current_close < current_open
-            and current_close < consolidation_low
-            and current_close < current_ema9
-        ):
-            return _signal(
-                strategy=BREAKOUT_STRATEGY,
-                side="SELL",
-                row=current,
-                timeframe=timeframe,
-                reason="Strong bearish impulse, controlled consolidation and bearish close below the consolidation low with relative volume.",
-                extra={
-                    "Consolidation Bars": consolidation_count,
-                    "Breakout Level": round(consolidation_low, 3),
                     "Impulse Date": pd.Timestamp(impulse.name).isoformat(),
                 },
             )
@@ -313,6 +251,7 @@ def evaluate_intraday_strategies(
     timeframe: str,
     enabled_strategies: list[str],
 ) -> list[dict[str, Any]]:
+    """Return BUY signals only from the enabled intraday strategies."""
     signals: list[dict[str, Any]] = []
     if VWAP_STRATEGY in enabled_strategies:
         signal = detect_vwap_pullback_continuation(
