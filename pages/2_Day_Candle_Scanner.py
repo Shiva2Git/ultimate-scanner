@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import sys
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -34,16 +36,16 @@ while default_scan_date.weekday() >= 5:
 
 page_header(
     "Day Candle Scanner",
-    "Find NSE stocks forming your bullish swing-structure pattern on the exact trading date you select.",
+    "Find NSE stocks where a strong 3%–5% bullish daily candle is followed by two small bearish consolidation candles.",
     "NSE SCANNER",
 )
 
 st.markdown(
     """
     <div class="panel">
-      <p><span class="eyebrow">PATTERN MODEL · FIRST VERSION</span></p>
-      <h4 style="margin:8px 0 4px">Bullish Impulse → Higher Low → Recovery → Higher High / Breakout</h4>
-      <p class="muted">Yahoo Finance daily OHLCV only. Swing points are confirmed using candles available on or before the selected date.</p>
+      <p><span class="eyebrow">THREE-CANDLE DAILY PATTERN</span></p>
+      <h4 style="margin:8px 0 5px">Strong Bullish Impulse → Bearish Consolidation → Bearish Consolidation</h4>
+      <p class="muted">Candle 1 gain: 3%–5% · Candle 1 body: at least 60% of its range · Candles 2 and 3: bearish bodies no larger than 40% of their ranges.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -52,48 +54,53 @@ st.markdown(
 c1, c2, c3 = st.columns(3)
 c1.metric("Market", "NSE")
 c2.metric("Timeframe", "1 Day")
-c3.metric("Data source", "Yahoo Finance")
+c3.metric("Daily data", "Yahoo Finance")
 
 st.write("")
 date_col, file_col = st.columns([1, 1.4])
 with date_col:
     selected_date = st.date_input(
-        "Scan date",
+        "Scan date (Candle 3)",
         value=default_scan_date,
         max_value=today,
-        help="The scanner uses only candles dated on or before this selected NSE session. The selected date itself must have a daily candle.",
+        help="The selected date is Candle 3. Candle 1 and Candle 2 are the two previous available NSE trading sessions.",
     )
 with file_col:
     universe_upload = st.file_uploader(
         "Upload NSE equity universe CSV (optional)",
         type=["csv"],
-        help="Upload equity_l.csv here, or leave empty to use the CSV configured in Global Settings / repository root.",
+        help="The committed equity_l.csv is used automatically when no upload is selected.",
     )
     st.caption(
-        f"Default file: {settings.get('watchlist_file', 'equity_l.csv')} · "
-        "Expected columns: SYMBOL and SERIES (EQ)."
+        f"Default universe: {settings.get('watchlist_file', 'equity_l.csv')} · "
+        "EQ-series filter is applied when the CSV contains a SERIES column."
     )
 
 st.caption(
-    f"Selected session: {selected_date.strftime('%d %B %Y')} · "
-    "A weekend or exchange holiday will not produce daily candle matches."
+    f"Pattern window ends on {selected_date.strftime('%d %B %Y')}. "
+    "The previous two rows are the previous two trading sessions, not calendar days."
 )
 
 if selected_date == today and now_local.time() < time(15, 45):
     st.warning(
-        "Today's daily candle may still be incomplete. For a completed-candle scan, run after 3:45 PM IST or select an earlier trading date."
+        "Today's daily candle may still be incomplete. Run after 3:45 PM IST or choose a previous trading date."
     )
 
-with st.expander("What counts as this pattern?"):
+with st.expander("Exact candle rules"):
     st.markdown(
         """
-        1. A confirmed swing low followed by a meaningful bullish impulse to a swing high.
-        2. A later confirmed pullback low must be higher than the first swing low.
-        3. The pullback must retrace between 10% and 90% of the first impulse.
-        4. The latest price must not have broken below the higher-low level.
-        5. The scanner labels the setup as higher-low forming, bullish recovery, higher-high plus higher-low, or breakout confirmed.
+        **Candle 1 — strong bullish impulse**
+        - Close must be above open.
+        - Open-to-close gain must be between 3.00% and 5.00%, inclusive.
+        - Real body must be at least 60% of the full high-to-low range.
+        - Upper wick and lower wick must each be no more than 20% of the full range.
 
-        Swing points use 3 candles on the left and 3 candles on the right. A pivot is therefore only confirmed after those right-side candles exist. The detector never reads candles after the selected scan date.
+        **Candle 2 and Candle 3 — bearish consolidation**
+        - Both candles must close below their opens.
+        - Each real body must be no more than 40% of its full high-to-low range.
+        - Each upper wick and lower wick must be no more than 30% of its full range.
+
+        The scanner tests exactly the last three available daily candles ending on the selected date. It does not require a breakout and does not inspect any later candle.
         """
     )
 
@@ -110,7 +117,11 @@ if run_scan:
     progress_text = st.empty()
 
     try:
-        universe_source = universe_upload if universe_upload is not None else settings.get("watchlist_file", "equity_l.csv")
+        universe_source = (
+            universe_upload
+            if universe_upload is not None
+            else settings.get("watchlist_file", "equity_l.csv")
+        )
         symbols, universe_warning = load_nse_symbols(
             universe_source,
             eq_series_only=settings.get("eq_series_only", "true").lower() == "true",
@@ -118,7 +129,9 @@ if run_scan:
         if universe_warning:
             st.warning(universe_warning)
 
-        progress_text.info(f"Loaded {len(symbols):,} NSE symbols. Downloading daily candles and detecting the pattern...")
+        progress_text.info(
+            f"Loaded {len(symbols):,} NSE symbols. Checking the selected date's last three daily candles..."
+        )
         minimum_price = float(settings.get("min_price", "150"))
         maximum_price = float(settings.get("max_price", "3000"))
         minimum_volume = int(float(settings.get("min_daily_volume", "20000")))
@@ -149,7 +162,7 @@ if run_scan:
             status=status,
             symbols_scanned=int(stats["symbols_scanned"]),
             matches_found=int(stats["matches_found"]),
-            message=f"Data errors: {stats['counts']['data_error']}",
+            message=f"Yahoo Finance 3-candle pattern. Data errors: {stats['counts']['data_error']}",
         )
         saved_signals = save_scan_signals(matches, selected_date.isoformat())
 
@@ -159,7 +172,7 @@ if run_scan:
         st.session_state["day_scan_saved"] = saved_signals
         progress.progress(1.0, text="Scan completed")
         progress_text.success(
-            f"Completed: {stats['matches_found']} pattern matches from {stats['symbols_total']} symbols."
+            f"Completed: {stats['matches_found']} matches from {stats['symbols_total']} NSE symbols."
         )
     except FileNotFoundError as exc:
         progress.empty()
@@ -174,7 +187,7 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
     counts = stats.get("counts", {})
 
     st.write("")
-    st.subheader(f"Pattern matches · {selected_date.strftime('%d %B %Y')}")
+    st.subheader(f"Three-candle matches · {selected_date.strftime('%d %B %Y')}")
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Symbols in universe", stats.get("symbols_total", 0))
     m2.metric("Symbols scanned", stats.get("symbols_scanned", 0))
@@ -184,18 +197,15 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
     if matches:
         display_columns = [
             "Symbol",
-            "Stage",
+            "Candle 1 Date",
+            "Candle 1 Gain %",
+            "Candle 1 Body %",
+            "Candle 2 Date",
+            "Candle 2 Body %",
+            "Candle 3 Date",
+            "Candle 3 Body %",
             "Close",
             "Volume",
-            "Impulse %",
-            "Higher Low %",
-            "Higher High %",
-            "Retracement %",
-            "Swing Low 1",
-            "Impulse High",
-            "Higher Low",
-            "Higher High",
-            "Breakout Level",
         ]
         table = pd.DataFrame(
             [{key: row.get(key) for key in display_columns} for row in matches]
@@ -205,12 +215,11 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
             use_container_width=True,
             hide_index=True,
             column_config={
+                "Candle 1 Gain %": st.column_config.NumberColumn(format="%.2f%%"),
+                "Candle 1 Body %": st.column_config.NumberColumn(format="%.2f%%"),
+                "Candle 2 Body %": st.column_config.NumberColumn(format="%.2f%%"),
+                "Candle 3 Body %": st.column_config.NumberColumn(format="%.2f%%"),
                 "Close": st.column_config.NumberColumn(format="₹%.2f"),
-                "Swing Low 1": st.column_config.NumberColumn(format="₹%.2f"),
-                "Impulse High": st.column_config.NumberColumn(format="₹%.2f"),
-                "Higher Low": st.column_config.NumberColumn(format="₹%.2f"),
-                "Higher High": st.column_config.NumberColumn(format="₹%.2f"),
-                "Breakout Level": st.column_config.NumberColumn(format="₹%.2f"),
                 "Volume": st.column_config.NumberColumn(format="%d"),
             },
         )
@@ -220,32 +229,74 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
         selected_match = next(row for row in matches if row["Symbol"] == selected_symbol)
         pattern = selected_match["_pattern"]
 
-        description = {
-            "Higher-Low Forming": "A higher low is confirmed after a bullish impulse. The stock has not yet shown a strong recovery candle.",
-            "Bullish Recovery": "The higher-low base is intact and the latest daily candle is recovering.",
-            "Higher High + Higher Low": "The stock has confirmed both a higher low and a higher high. The bullish swing structure is established.",
-            "Breakout Confirmed": "The selected day's close is above the latest relevant swing-high breakout level.",
-        }.get(selected_match["Stage"], "Bullish swing structure detected.")
-
         st.markdown(
-            f'<div class="panel"><div class="eyebrow">{selected_match["Stage"].upper()}</div>'
+            f'<div class="panel"><div class="eyebrow">PATTERN FORMED</div>'
             f'<h3 style="margin:8px 0 4px">{selected_symbol}</h3>'
-            f'<p class="muted">{description}</p></div>',
+            f'<p class="muted">Candle 1 gained {pattern["candle_1_gain_pct"]:.2f}%. '
+            f'The next two daily candles are bearish with small real bodies.</p></div>',
             unsafe_allow_html=True,
         )
 
         metric1, metric2, metric3 = st.columns(3)
-        metric1.metric("Impulse gain", f'{pattern["impulse_gain_pct"]:.2f}%')
-        metric2.metric("Higher-low improvement", f'{pattern["higher_low_pct"]:.2f}%')
-        metric3.metric("Pullback retracement", f'{pattern["retracement_pct"]:.2f}%')
+        metric1.metric("Candle 1 gain", f'{pattern["candle_1_gain_pct"]:.2f}%')
+        metric2.metric("Candle 1 body", f'{pattern["candle_1_body_pct"]:.2f}%')
+        metric3.metric(
+            "Candle 2 / Candle 3 bodies",
+            f'{pattern["candle_2_body_pct"]:.1f}% / {pattern["candle_3_body_pct"]:.1f}%',
+        )
+
+        candle_details = pd.DataFrame(
+            [
+                {
+                    "Candle": "Candle 1 · Bullish impulse",
+                    "Date": pattern["candle_1_date"],
+                    "Open": pattern["candle_1_open"],
+                    "High": pattern["candle_1_high"],
+                    "Low": pattern["candle_1_low"],
+                    "Close": pattern["candle_1_close"],
+                    "Body %": pattern["candle_1_body_pct"],
+                },
+                {
+                    "Candle": "Candle 2 · Bearish consolidation",
+                    "Date": pattern["candle_2_date"],
+                    "Open": pattern["candle_2_open"],
+                    "High": pattern["candle_2_high"],
+                    "Low": pattern["candle_2_low"],
+                    "Close": pattern["candle_2_close"],
+                    "Body %": pattern["candle_2_body_pct"],
+                },
+                {
+                    "Candle": "Candle 3 · Bearish consolidation",
+                    "Date": pattern["candle_3_date"],
+                    "Open": pattern["candle_3_open"],
+                    "High": pattern["candle_3_high"],
+                    "Low": pattern["candle_3_low"],
+                    "Close": pattern["candle_3_close"],
+                    "Body %": pattern["candle_3_body_pct"],
+                },
+            ]
+        )
+        with st.expander("View exact OHLC values for the three candles", expanded=True):
+            st.dataframe(
+                candle_details,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Open": st.column_config.NumberColumn(format="₹%.2f"),
+                    "High": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Low": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Close": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Body %": st.column_config.NumberColumn(format="%.2f%%"),
+                },
+            )
 
         try:
-            chart_start = selected_date - timedelta(days=730)
+            chart_start = selected_date - timedelta(days=120)
             chart_data = fetch_daily_ohlcv(
                 selected_symbol,
                 start=chart_start,
                 end=selected_date + timedelta(days=1),
-            ).tail(120)
+            )
 
             figure = go.Figure(
                 data=[
@@ -260,54 +311,51 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
                 ]
             )
 
-            for pivot in pattern["pivot_points"]:
-                pivot_date = pd.to_datetime(pivot["date"])
-                figure.add_trace(
-                    go.Scatter(
-                        x=[pivot_date],
-                        y=[pivot["price"]],
-                        mode="markers+text",
-                        text=[pivot["kind"]],
-                        textposition="top center" if pivot["kind"] == "H" else "bottom center",
-                        marker={"size": 11, "symbol": "diamond"},
-                        name=f'Swing {pivot["kind"]}',
-                    )
+            labels = [
+                ("C1 · 3–5% bullish", pattern["candle_1_date"], pattern["candle_1_high"]),
+                ("C2 · bearish", pattern["candle_2_date"], pattern["candle_2_high"]),
+                ("C3 · bearish", pattern["candle_3_date"], pattern["candle_3_high"]),
+            ]
+            for label, candle_date, candle_high in labels:
+                figure.add_annotation(
+                    x=pd.to_datetime(candle_date),
+                    y=candle_high,
+                    text=label,
+                    showarrow=True,
+                    arrowhead=2,
+                    ax=0,
+                    ay=-35,
                 )
 
             figure.add_hline(
-                y=pattern["higher_low"],
+                y=pattern["candle_1_open"],
                 line_dash="dot",
-                annotation_text="Higher-low support",
-            )
-            figure.add_hline(
-                y=pattern["breakout_level"],
-                line_dash="dash",
-                annotation_text="Breakout reference",
+                annotation_text="Candle 1 open",
             )
             figure.update_layout(
                 template="plotly_dark",
                 height=560,
-                margin={"l": 10, "r": 10, "t": 35, "b": 10},
+                margin={"l": 10, "r": 10, "t": 50, "b": 10},
                 xaxis_rangeslider_visible=False,
                 legend={"orientation": "h", "y": 1.02, "x": 0},
             )
             st.plotly_chart(figure, use_container_width=True)
         except Exception as exc:
             st.warning(f"Could not load the inspection chart for {selected_symbol}: {exc}")
-
     else:
         st.info(
-            "No stocks matched this pattern on the selected date after applying the Global Settings price and volume filters."
+            "No stocks matched all three candle conditions on the selected date after applying the Global Settings price and volume filters."
         )
 
     with st.expander("Scan diagnostics"):
         st.write(
             {
-                "No daily candle on selected date": counts.get("no_selected_day_candle", 0),
                 "No Yahoo Finance data": counts.get("no_data", 0),
+                "No daily candle on selected date": counts.get("no_selected_day_candle", 0),
+                "Fewer than three daily candles": counts.get("insufficient_daily_candles", 0),
                 "Price filter rejected": counts.get("price_filter", 0),
                 "Volume filter rejected": counts.get("volume_filter", 0),
-                "Pattern not found": counts.get("pattern_not_found", 0),
+                "Three-candle pattern not found": counts.get("pattern_not_found", 0),
                 "Data errors": counts.get("data_error", 0),
             }
         )
@@ -322,4 +370,6 @@ elif "day_scan_date" in st.session_state:
         f"Previous scan was for {st.session_state['day_scan_date']}. Select that date again to view its results, or run a new scan."
     )
 else:
-    st.info("Choose a trading date and press Scan NSE. The scanner will search the configured equity universe for this pattern.")
+    st.info(
+        "Choose a trading date and press Scan NSE. The scanner will test exactly three daily candles per stock: one strong bullish impulse followed by two bearish consolidation candles."
+    )
