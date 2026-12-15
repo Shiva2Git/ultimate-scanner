@@ -22,12 +22,41 @@ def _number(row: pd.Series, key: str) -> float:
     return float(value)
 
 
-def _has_valid_indicators(frame: pd.DataFrame, minimum_rows: int = 22) -> bool:
+def _is_daily_timeframe(timeframe: str) -> bool:
+    return timeframe.upper() in {"1D", "1DAY", "1DAYS"}
+
+
+def _has_valid_indicators(
+    frame: pd.DataFrame,
+    minimum_rows: int = 22,
+    *,
+    timeframe: str | None = None,
+) -> bool:
     if len(frame) < minimum_rows:
         return False
-    required = ["EMA9", "EMA20", "VWAP", "ATR14", "AVG_VOLUME20", "BODY_PCT"]
+    required = ["EMA9", "EMA20", "ATR14", "AVG_VOLUME20", "BODY_PCT"]
+    if timeframe is None or not _is_daily_timeframe(timeframe):
+        required.append("VWAP")
     latest = frame.iloc[-1]
     return all(pd.notna(latest.get(column)) for column in required)
+
+
+def _bullish_trend_ok(
+    row: pd.Series,
+    *,
+    timeframe: str,
+) -> bool:
+    close = _number(row, "Close")
+    ema9 = _number(row, "EMA9")
+    ema20 = _number(row, "EMA20")
+    if not all(pd.notna(value) for value in (close, ema9, ema20)):
+        return False
+    if not (ema9 > ema20 and close > ema9):
+        return False
+    if _is_daily_timeframe(timeframe):
+        return True
+    vwap = _number(row, "VWAP")
+    return pd.notna(vwap) and close > vwap
 
 
 def _volume_ratio_ok(row: pd.Series, minimum_ratio: float) -> bool:
@@ -68,7 +97,9 @@ def detect_vwap_pullback_continuation(
     minimum_relative_volume: float = 1.0,
 ) -> dict[str, Any] | None:
     """Detect BUY-only VWAP pullback continuation after a bullish trend pullback."""
-    if not _has_valid_indicators(frame, minimum_rows=23):
+    if _is_daily_timeframe(timeframe):
+        return None
+    if not _has_valid_indicators(frame, minimum_rows=23, timeframe=timeframe):
         return None
 
     current = frame.iloc[-1]
@@ -157,7 +188,7 @@ def detect_impulse_consolidation_breakout(
     minimum_relative_volume: float = 1.2,
 ) -> dict[str, Any] | None:
     """Detect BUY-only bullish impulse, controlled consolidation and breakout."""
-    if not _has_valid_indicators(frame, minimum_rows=25):
+    if not _has_valid_indicators(frame, minimum_rows=25, timeframe=timeframe):
         return None
 
     current = frame.iloc[-1]
@@ -173,7 +204,7 @@ def detect_impulse_consolidation_breakout(
     )):
         return None
 
-    bullish_trend = current_ema9 > current_ema20 and current_close > current_vwap
+    bullish_trend = _bullish_trend_ok(current, timeframe=timeframe)
     if not bullish_trend:
         return None
 
@@ -190,10 +221,11 @@ def detect_impulse_consolidation_breakout(
             continue
 
         selected_session = pd.Timestamp(current.name).date()
-        if pd.Timestamp(impulse.name).date() != selected_session:
-            continue
-        if any(pd.Timestamp(value).date() != selected_session for value in consolidation.index):
-            continue
+        if not _is_daily_timeframe(timeframe):
+            if pd.Timestamp(impulse.name).date() != selected_session:
+                continue
+            if any(pd.Timestamp(value).date() != selected_session for value in consolidation.index):
+                continue
 
         impulse_range = _number(impulse, "RANGE")
         impulse_open = _number(impulse, "Open")
@@ -245,7 +277,10 @@ def detect_impulse_consolidation_breakout(
             and current_close > current_open
             and current_close > consolidation_high
             and current_close > current_ema9
-            and current_close > current_vwap
+            and (
+                _is_daily_timeframe(timeframe)
+                or current_close > current_vwap
+            )
         ):
             return _buy_signal(
                 strategy=BREAKOUT_STRATEGY,
@@ -259,6 +294,124 @@ def detect_impulse_consolidation_breakout(
                     "Impulse Date": pd.Timestamp(impulse.name).isoformat(),
                 },
             )
+
+    return None
+
+
+def detect_impulse_consolidation_pattern(
+    frame: pd.DataFrame,
+    *,
+    timeframe: str,
+    maximum_consolidation_bars: int = 5,
+) -> dict[str, Any] | None:
+    """Return the latest impulse/base as FORMING or a confirmed BREAKOUT."""
+    breakout = detect_impulse_consolidation_breakout(
+        frame,
+        timeframe=timeframe,
+        maximum_consolidation_bars=maximum_consolidation_bars,
+    )
+    if breakout is not None:
+        return {
+            **breakout,
+            "Pattern Status": "BREAKOUT",
+            "Setup": BREAKOUT_STRATEGY,
+        }
+
+    if not _has_valid_indicators(frame, minimum_rows=26, timeframe=timeframe):
+        return None
+
+    latest = frame.iloc[-1]
+    if not _bullish_trend_ok(latest, timeframe=timeframe):
+        return None
+
+    for consolidation_count in range(maximum_consolidation_bars, 0, -1):
+        impulse_position = len(frame) - consolidation_count - 1
+        if impulse_position < 20:
+            continue
+
+        impulse = frame.iloc[impulse_position]
+        consolidation = frame.iloc[impulse_position + 1 :]
+        if len(consolidation) != consolidation_count:
+            continue
+
+        selected_session = pd.Timestamp(latest.name).date()
+        if not _is_daily_timeframe(timeframe):
+            if pd.Timestamp(impulse.name).date() != selected_session:
+                continue
+            if any(pd.Timestamp(value).date() != selected_session for value in consolidation.index):
+                continue
+
+        impulse_open = _number(impulse, "Open")
+        impulse_close = _number(impulse, "Close")
+        impulse_high = _number(impulse, "High")
+        impulse_range = _number(impulse, "RANGE")
+        if (
+            not all(pd.notna(value) for value in (
+                impulse_open, impulse_close, impulse_high, impulse_range
+            ))
+            or impulse_close <= impulse_open
+            or impulse_range <= 0
+        ):
+            continue
+
+        body_38_2_level = impulse_close - ((impulse_close - impulse_open) * 0.382)
+        ranges = pd.to_numeric(consolidation["RANGE"], errors="coerce")
+        bodies = pd.to_numeric(consolidation["BODY_PCT"], errors="coerce")
+        closes = pd.to_numeric(consolidation["Close"], errors="coerce")
+        highs = pd.to_numeric(consolidation["High"], errors="coerce")
+        if ranges.isna().any() or bodies.isna().any() or closes.isna().any() or highs.isna().any():
+            continue
+        if (ranges > 0.75 * impulse_range).any():
+            continue
+        if (bodies > 50.0).any():
+            continue
+        if (closes < body_38_2_level).any():
+            continue
+        if (highs >= impulse_high).any():
+            continue
+
+        if not _valid_bullish_impulse(
+            impulse,
+            minimum_body_pct=60.0,
+            minimum_body_atr=0.8,
+            minimum_relative_volume=1.2,
+        ):
+            continue
+
+        consolidation_high = float(highs.max())
+        consolidation_low = float(pd.to_numeric(consolidation["Low"], errors="coerce").min())
+        latest_close = _number(latest, "Close")
+        return {
+            "Strategy": BREAKOUT_STRATEGY,
+            "Strategy Key": STRATEGY_KEYS[BREAKOUT_STRATEGY],
+            "Setup": BREAKOUT_STRATEGY,
+            "Pattern Status": "FORMING",
+            "Side": "WATCH",
+            "Timeframe": timeframe,
+            "Candle Time": pd.Timestamp(latest.name).isoformat(),
+            "Entry": round(latest_close, 2),
+            "EMA9": round(_number(latest, "EMA9"), 3),
+            "EMA20": round(_number(latest, "EMA20"), 3),
+            "VWAP": (
+                round(_number(latest, "VWAP"), 3)
+                if not _is_daily_timeframe(timeframe)
+                else None
+            ),
+            "Volume Ratio": round(_number(latest, "REL_VOLUME"), 2),
+            "Consolidation Bars": consolidation_count,
+            "Breakout Level": round(consolidation_high, 3),
+            "Consolidation Low": round(consolidation_low, 3),
+            "Impulse 38.2% Body Level": round(body_38_2_level, 3),
+            "Impulse Open": round(impulse_open, 3),
+            "Impulse Close": round(impulse_close, 3),
+            "Impulse High": round(impulse_high, 3),
+            "Impulse Date": pd.Timestamp(impulse.name).isoformat(),
+            "Reason": (
+                "Bullish impulse and tight consolidation are present. "
+                "All consolidation closes hold above the impulse body's 38.2% retracement; "
+                "waiting for a completed close above the consolidation high."
+            ),
+        }
 
     return None
 
