@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
 import pandas as pd
 
-from markets.nse.data_provider import fetch_daily_ohlcv
+from markets.nse.data_provider import fetch_daily_ohlcv_batch
 from markets.nse.pattern_detector import analyze_three_candle_impulse_consolidation
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
+BatchFetcher = Callable[..., tuple[dict[str, pd.DataFrame], dict[str, str]]]
 
 
 def load_nse_symbols(
@@ -85,25 +85,16 @@ def load_nse_symbols(
     return symbols, warning
 
 
-def _scan_one_symbol(
+def _scan_symbol_candles(
     symbol: str,
+    candles: pd.DataFrame,
     selected_date: date,
     *,
     min_price: float,
     max_price: float,
     min_daily_volume: int,
 ) -> tuple[dict[str, object] | None, str | None, list[str]]:
-    # A 45-calendar-day window comfortably contains three NSE trading sessions,
-    # including weeks with exchange holidays, without downloading years of data.
-    start_date = selected_date - timedelta(days=45)
-    end_date = selected_date + timedelta(days=1)
-
-    candles = fetch_daily_ohlcv(
-        symbol,
-        start=start_date,
-        end=end_date,
-    )
-    if candles.empty:
+    if candles is None or candles.empty:
         return None, "no_data", []
 
     candles = candles.sort_index()
@@ -117,7 +108,8 @@ def _scan_one_symbol(
     last_three = candles.tail(3)
     day_3 = last_three.iloc[-1]
     close_price = float(day_3["Close"])
-    volume = int(float(day_3["Volume"]))
+    volume_value = float(day_3["Volume"]) if pd.notna(day_3["Volume"]) else 0.0
+    volume = max(0, int(volume_value))
 
     if not min_price <= close_price <= max_price:
         return None, "price_filter", []
@@ -154,8 +146,10 @@ def scan_nse_universe(
     min_price: float,
     max_price: float,
     min_daily_volume: int,
-    max_workers: int = 5,
+    batch_size: int = 50,
+    download_threads: int = 8,
     progress_callback: Callable[[int, int, str], None] | None = None,
+    batch_fetcher: BatchFetcher | None = None,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
     matches: list[dict[str, object]] = []
     counts = {
@@ -172,33 +166,60 @@ def scan_nse_universe(
     total = len(symbols)
     completed = 0
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {
-            executor.submit(
-                _scan_one_symbol,
-                symbol,
-                selected_date,
-                min_price=min_price,
-                max_price=max_price,
-                min_daily_volume=min_daily_volume,
-            ): symbol
-            for symbol in symbols
-        }
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1.")
+    downloader = batch_fetcher or fetch_daily_ohlcv_batch
 
-        for future in as_completed(futures):
-            symbol = futures[future]
-            try:
-                row, reason, symbol_pattern_failures = future.result()
-                if row is not None:
-                    matches.append(row)
-                elif reason:
-                    counts[reason] += 1
-                for failure in symbol_pattern_failures:
-                    pattern_failures[failure] = pattern_failures.get(failure, 0) + 1
-            except Exception as exc:
+    start_date = selected_date - timedelta(days=45)
+    end_date = selected_date + timedelta(days=1)
+    batch_count = (total + batch_size - 1) // batch_size
+
+    for batch_number, offset in enumerate(range(0, total, batch_size), start=1):
+        batch_symbols = symbols[offset : offset + batch_size]
+        if progress_callback:
+            progress_callback(
+                completed,
+                total,
+                f"Downloading batch {batch_number}/{batch_count}",
+            )
+
+        try:
+            batch_frames, batch_errors = downloader(
+                tuple(batch_symbols),
+                start=start_date,
+                end=end_date,
+                download_threads=download_threads,
+            )
+        except Exception as exc:
+            batch_frames = {}
+            batch_errors = {symbol: str(exc) for symbol in batch_symbols}
+
+        for symbol in batch_symbols:
+            if symbol in batch_errors:
                 counts["data_error"] += 1
                 if len(errors) < 8:
-                    errors.append(f"{symbol}: {exc}")
+                    errors.append(f"{symbol}: {batch_errors[symbol]}")
+            else:
+                candles = batch_frames.get(symbol, pd.DataFrame())
+                try:
+                    row, reason, symbol_pattern_failures = _scan_symbol_candles(
+                        symbol,
+                        candles,
+                        selected_date,
+                        min_price=min_price,
+                        max_price=max_price,
+                        min_daily_volume=min_daily_volume,
+                    )
+                    if row is not None:
+                        matches.append(row)
+                    elif reason:
+                        counts[reason] += 1
+                    for failure in symbol_pattern_failures:
+                        pattern_failures[failure] = pattern_failures.get(failure, 0) + 1
+                except Exception as exc:
+                    counts["data_error"] += 1
+                    if len(errors) < 8:
+                        errors.append(f"{symbol}: {exc}")
 
             completed += 1
             if progress_callback:
@@ -218,5 +239,8 @@ def scan_nse_universe(
         "counts": counts,
         "pattern_failures": pattern_failures,
         "errors": errors,
+        "download_mode": "Yahoo Finance batch download",
+        "batch_size": batch_size,
+        "download_threads": download_threads,
     }
     return matches, stats
