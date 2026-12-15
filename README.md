@@ -4,7 +4,7 @@ NSE-first daily and intraday scanner built with Streamlit.
 
 ## Application pages
 
-The NSE phase contains four pages:
+The NSE phase contains five pages:
 
 1. Main Dashboard
 2. Global Settings
