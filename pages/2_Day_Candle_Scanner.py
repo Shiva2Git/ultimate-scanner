@@ -142,7 +142,10 @@ if run_scan:
                 fraction,
                 text=f"Scanned {completed:,} / {total:,} symbols",
             )
-            progress_text.caption(f"Last completed symbol: {symbol}")
+            if symbol.startswith("Downloading batch "):
+                progress_text.caption(f"{symbol} · {completed:,} / {total:,} symbols processed")
+            else:
+                progress_text.caption(f"Processed: {symbol}")
 
         matches, stats = scan_nse_universe(
             symbols,
@@ -348,6 +351,11 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
         )
 
     with st.expander("Scan diagnostics"):
+        st.caption(
+            f"Download mode: {stats.get('download_mode', 'Yahoo Finance')} · "
+            f"Batch size: {stats.get('batch_size', 1)} · "
+            f"Download threads: {stats.get('download_threads', 1)}"
+        )
         st.write(
             {
                 "No Yahoo Finance data": counts.get("no_data", 0),
