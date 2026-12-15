@@ -42,6 +42,9 @@ def chart(f,res):
         ax.bar(i,max(abs(r.Close-r.Open),.001),bottom=min(r.Open,r.Close),color=color,width=.65)
     ax.plot(range(len(f)),f.EMA9,label="EMA9")
     ax.plot(range(len(f)),f.EMA20,label="EMA20")
+    if "VWAP" in f.columns:
+        for _, session in f.groupby(f.index.date):
+            ax.plot(f.index.get_indexer(session.index),session.VWAP,color="#e6a23c",linewidth=1.5,label="VWAP" if session.index[0]==f.index[0] else "_nolegend_")
     ax.axhline(res["Resistance"],linestyle="--")
     ax.legend()
     buf=io.BytesIO()
@@ -157,6 +160,7 @@ page=st.sidebar.radio("Navigation",["Dashboard","Global Settings","Historical Ba
 cfg=settings()
 if page!="Dashboard": st.title(page)
 if page=="Global Settings":
+    st.caption("Trend confirmation: EMA 9 / 20 and session VWAP on intraday charts; daily uses EMA only.")
     with st.form("settings"):
         tf=st.selectbox("Timeframe",list(MINUTES),index=list(MINUTES).index(cfg["timeframe"]))
         lo=st.number_input("Minimum price",min_value=0,value=int(cfg["min_price"]))
@@ -172,7 +176,7 @@ if page=="Global Settings":
         try: send(*credentials(),"Ultimate Scanner test");st.success("Sent")
         except Exception: st.error("Check Telegram secrets and connection")
 elif page=="Dashboard":
-    st.markdown('<div class="scanner-hero"><small>NSE EQUITY / MARKET SCANNER</small><h1>Market overview</h1><p>Bullish continuation patterns · EMA 9 / 20 · Yahoo Finance</p></div>',unsafe_allow_html=True)
+    st.markdown('<div class="scanner-hero"><small>NSE EQUITY / MARKET SCANNER</small><h1>Market overview</h1><p>Bullish continuation patterns · EMA 9 / 20 · Session VWAP (intraday) · Yahoo Finance</p></div>',unsafe_allow_html=True)
     a,b,c,d=st.columns(4)
     a.metric("NSE EQ universe",f"{len(universe()):,}")
     b.metric("Active timeframe",cfg["timeframe"].upper())
@@ -214,13 +218,14 @@ elif page=="Dashboard":
         filtered=frame.copy()
         if search: filtered=filtered[filtered["Symbol"].str.contains(search,case=False,regex=False)]
         if status!="All": filtered=filtered[filtered["Status"]==status]
-        columns=["Symbol","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars"]
+        columns=["Symbol","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP"]
         st.dataframe(filtered[[x for x in columns if x in filtered]],hide_index=True,use_container_width=True,column_config={"Price":st.column_config.NumberColumn(format="₹%.2f"),"Resistance":st.column_config.NumberColumn(format="₹%.2f"),"Volume":st.column_config.NumberColumn(format="%d")})
         st.download_button("Download watchlist CSV",filtered.to_csv(index=False),"watchlist.csv","text/csv")
     st.caption("Results reflect the latest saved scan, which may predate the current settings.")
 else:
     day=st.date_input("Trading date",max_value=datetime.now(IST).date())
     st.write("Timeframe:",cfg["timeframe"])
+    st.caption("Uses the same EMA and intraday VWAP filters as the live scanner.")
     if st.button("Run backtest"):
         with st.spinner("Scanning all NSE EQ stocks"):
             st.session_state["backtest"]=scan(cfg,day,progress=progress_panel())
