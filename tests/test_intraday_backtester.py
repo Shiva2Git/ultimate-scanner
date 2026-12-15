@@ -115,6 +115,5 @@ class IntradayBacktesterTests(unittest.TestCase):
         self.assertEqual(stats["low_volume_sessions"], 1)
 
 
-if __
-    name__ == "__main__":
+if __name__ == "__main__":
     unittest.main()
