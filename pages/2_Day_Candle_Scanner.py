@@ -98,7 +98,7 @@ with st.expander("Exact candle rules"):
         **Candle 2 and Candle 3 — bearish consolidation**
         - Both candles must close below their opens.
         - Each real body must be no more than 40% of its full high-to-low range.
-        - Each upper wick and lower wick must be no more than 30% of its full range.
+        - Each upper wick and lower wick must be no more than 50% of its full range.
 
         The scanner tests exactly the last three available daily candles ending on the selected date. It does not require a breakout and does not inspect any later candle.
         """
