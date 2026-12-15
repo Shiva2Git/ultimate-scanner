@@ -29,12 +29,12 @@ Price and volume filters are applied to Candle 3 using Global Settings. The scan
 
 ## Intraday Strategy Scanner
 
-The intraday scanner evaluates NSE EQ symbols on 5-minute and 15-minute candles. The two strategies are independent and can be scanned separately or together.
+The intraday scanner evaluates NSE EQ symbols on 5-minute and 15-minute candles. The two BUY-only strategies are independent and can be scanned separately or together.
 
 - Indicators: EMA 9, EMA 20, session VWAP, ATR(14), and relative volume against the previous 20 bars.
-- VWAP Pullback Continuation: EMA 9 > EMA 20 with rising EMA 20 for BUY (inverse for SELL); the prior candle must test the VWAP zone within -0.50 to +0.20 ATR for BUY (inverse zone for SELL); the latest candle must close beyond the pullback candle's high or low and beyond EMA 9 / VWAP. Confirmation volume must be at least 1.0 × the previous 20-bar average.
+- VWAP Pullback Continuation (BUY only): EMA 9 > EMA 20 with rising EMA 20; the prior candle must test the VWAP zone within -0.50 to +0.20 ATR; the latest candle must close above the pullback candle's high, EMA 9 and VWAP. Confirmation volume must be at least 1.0 × the previous 20-bar average.
 - Impulse and Consolidation Breakout: impulse body at least 60% of its range and 0.8 × ATR(14), with volume at least 1.2 × the previous 20-bar average; followed by 1–5 same-session consolidation candles with body at most 50% and range at most 75% of the impulse range; breakout candle body at least 50% and a completed close beyond the consolidation boundary, EMA 9 and VWAP, with volume at least 1.2 × the previous 20-bar average.
-- Both strategies evaluate BUY and SELL setups. Consolidation candles may be bullish or bearish.
+- Both strategies are BUY-only. Consolidation candles may be bullish or bearish; bearish trend and breakout setups are ignored.
 - Only completed candles are used. EMA calculations continue across sessions; VWAP resets each session.
 - Common price limits come from Global Settings. Volume confirmation is based on relative intraday volume, not the daily volume filter.
 
