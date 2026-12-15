@@ -16,32 +16,24 @@ settings = get_settings()
 
 page_header(
     "Global Settings",
-    "Configure the NSE data pipeline and the common filters used by the daily scanner.",
+    "Configure the NSE stock universe, common filters and notifications for the daily scanner.",
     "CONFIGURATION",
 )
 
 st.info("This first phase is NSE-only. XAUUSD settings will be added later as a separate market configuration.")
 
 with st.form("global_settings_form"):
-    st.subheader("Market data")
-    col1, col2 = st.columns(2)
-
-    with col1:
-        primary_provider = st.selectbox(
-            "Primary data provider",
-            ["Angel One SmartAPI", "Yahoo Finance"],
-            index=["Angel One SmartAPI", "Yahoo Finance"].index(
-                settings.get("primary_data_provider", "Angel One SmartAPI")
-            ),
-        )
-    with col2:
-        fallback_provider = st.selectbox(
-            "Fallback data provider",
-            ["Yahoo Finance", "Angel One SmartAPI"],
-            index=["Yahoo Finance", "Angel One SmartAPI"].index(
-                settings.get("fallback_data_provider", "Yahoo Finance")
-            ),
-        )
+    st.subheader("Daily market data")
+    st.markdown(
+        """
+        <div class="panel">
+          <p><span class="eyebrow">REQUIRED OHLCV SOURCE</span></p>
+          <h3 style="margin:8px 0 2px">Yahoo Finance</h3>
+          <p class="muted">Daily candles · NSE ticker suffix .NS · No alternate provider in this phase</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     st.divider()
     st.subheader("NSE stock universe")
@@ -57,11 +49,7 @@ with st.form("global_settings_form"):
             value=settings.get("eq_series_only", "true").lower() == "true",
         )
     with c2:
-        timezone = st.selectbox(
-            "Market timezone",
-            ["Asia/Kolkata"],
-            index=0,
-        )
+        timezone = st.selectbox("Market timezone", ["Asia/Kolkata"], index=0)
         st.text_input("Scanner timeframe", value="1 Day (1D)", disabled=True)
 
     st.divider()
@@ -107,8 +95,6 @@ if submitted:
     else:
         save_settings(
             {
-                "primary_data_provider": primary_provider,
-                "fallback_data_provider": fallback_provider,
                 "watchlist_file": watchlist_file.strip(),
                 "eq_series_only": eq_series_only,
                 "min_price": min_price,
@@ -121,11 +107,7 @@ if submitted:
         st.success("Global settings saved.")
         st.rerun()
 
-with st.expander("Required Angel One Streamlit Secrets"):
-    st.code(
-        '''DATA_APP_KEY = "your-app-key"
-DATA_USER_ID = "your-client-id"
-DATA_LOGIN_PIN = "your-login-pin"
-DATA_OTP_SEED = "your-totp-seed"''',
-        language="toml",
+with st.expander("Chart reference uploads"):
+    st.markdown(
+        "Add your chart screenshots to the repository's charts/ folder. Supported formats: PNG, JPG, JPEG and WEBP. I can retrieve these files from the connected GitHub repository for visual pattern analysis."
     )
