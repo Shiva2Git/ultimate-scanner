@@ -359,6 +359,23 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
                 "Data errors": counts.get("data_error", 0),
             }
         )
+        failures = stats.get("pattern_failures", {})
+        if failures:
+            st.markdown("**Which candle rules were not satisfied?**")
+            failure_table = pd.DataFrame(
+                [
+                    {"Failed condition": name, "Stocks affected": count}
+                    for name, count in sorted(
+                        failures.items(),
+                        key=lambda item: (-item[1], item[0]),
+                    )
+                ]
+            )
+            st.dataframe(failure_table, use_container_width=True, hide_index=True)
+            st.caption(
+                "A stock can fail multiple conditions, so these counts may add up to more than the pattern-not-found total."
+            )
+
         errors = stats.get("errors", [])
         if errors:
             st.caption("First data errors")
