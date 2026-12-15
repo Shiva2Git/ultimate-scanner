@@ -78,6 +78,44 @@ class IntradayBacktesterTests(unittest.TestCase):
         self.assertGreater(trade["Slippage"], 0)
         self.assertEqual(stats["signals_detected"], 1)
 
+    def test_backtester_rejects_signal_from_unselected_strategy(self) -> None:
+        candles = self.make_history()
+        signal_time = candles.index[-3]
+        unrelated_signal = {
+            "Strategy": "VWAP Pullback Continuation",
+            "Strategy Key": "VWAP_PULLBACK_CONTINUATION",
+            "Side": "BUY",
+            "Timeframe": "5m",
+            "Candle Time": signal_time.isoformat(),
+            "Entry": 100.0,
+            "Volume Ratio": 1.5,
+            "Reason": "This setup was not selected.",
+        }
+
+        with patch(
+            "markets.nse.intraday_backtester.evaluate_intraday_strategies",
+            side_effect=lambda frame, **kwargs: (
+                [unrelated_signal] if frame.index[-1] == signal_time else []
+            ),
+        ):
+            trades, stats = simulate_symbol_trades(
+                candles,
+                "TEST",
+                timeframe="5m",
+                start_date=signal_time.date(),
+                end_date=signal_time.date(),
+                minimum_session_volume=20000,
+                min_price=1.0,
+                max_price=1000.0,
+                capital_per_trade=20000.0,
+                charges_bps_round_trip=6.0,
+                slippage_bps_per_side=5.0,
+                selected_strategy=BREAKOUT_STRATEGY,
+            )
+
+        self.assertEqual(trades, [])
+        self.assertEqual(stats["signals_detected"], 0)
+
     def test_backtester_evaluates_only_the_selected_strategy(self) -> None:
         candles = self.make_history()
         signal_time = candles.index[-3]
