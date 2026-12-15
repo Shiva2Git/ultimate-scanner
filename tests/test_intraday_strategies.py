@@ -231,6 +231,36 @@ class ImpulseBreakoutTests(unittest.TestCase):
         self.assertEqual(signal["Side"], "BUY")
         self.assertEqual(signal["Consolidation Bars"], 1)
 
+    def test_allows_consolidation_wick_below_body_38_2_level_when_close_holds(self) -> None:
+        frame = self.make_breakout_frame()
+        # Impulse body is 100 -> 104, so its 38.2% retracement is 102.472.
+        # The consolidation wick dips below that level, but its close remains above it.
+        frame.iloc[-2, frame.columns.get_loc("Open")] = 104.0
+        frame.iloc[-2, frame.columns.get_loc("High")] = 105.0
+        frame.iloc[-2, frame.columns.get_loc("Low")] = 102.0
+        frame.iloc[-2, frame.columns.get_loc("Close")] = 103.0
+        frame.iloc[-2, frame.columns.get_loc("RANGE")] = 3.0
+        frame.iloc[-2, frame.columns.get_loc("BODY_PCT")] = 33.33
+
+        signal = detect_impulse_consolidation_breakout(frame, timeframe="5m")
+
+        self.assertIsNotNone(signal)
+        self.assertAlmostEqual(signal["Impulse 38.2% Body Level"], 102.472, places=3)
+
+    def test_rejects_consolidation_close_below_body_38_2_level(self) -> None:
+        frame = self.make_breakout_frame()
+        # Impulse body is 100 -> 104; close at 102.4 is below 102.472.
+        frame.iloc[-2, frame.columns.get_loc("Open")] = 104.0
+        frame.iloc[-2, frame.columns.get_loc("High")] = 105.0
+        frame.iloc[-2, frame.columns.get_loc("Low")] = 101.5
+        frame.iloc[-2, frame.columns.get_loc("Close")] = 102.4
+        frame.iloc[-2, frame.columns.get_loc("RANGE")] = 3.5
+        frame.iloc[-2, frame.columns.get_loc("BODY_PCT")] = 45.71
+
+        signal = detect_impulse_consolidation_breakout(frame, timeframe="5m")
+
+        self.assertIsNone(signal)
+
     def test_requires_close_beyond_consolidation_high(self) -> None:
         frame = self.make_breakout_frame()
         frame.iloc[-1, frame.columns.get_loc("Close")] = 104.9
