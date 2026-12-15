@@ -145,7 +145,7 @@ def get_dashboard_metrics() -> dict[str, object]:
 
     with get_connection() as connection:
         signal_count = connection.execute(
-            "SELECT COUNT(*) FROM signals WHERE market = 'NSE' AND signal_date = ? AND signal_type NOT LIKE '%SELL'",
+            "SELECT COUNT(*) FROM signals WHERE market = 'NSE' AND signal_date = ? AND signal_type NOT LIKE '%SELL' AND signal_type NOT LIKE '%WATCH'",
             (today,),
         ).fetchone()[0]
         run = connection.execute(
@@ -156,7 +156,7 @@ def get_dashboard_metrics() -> dict[str, object]:
             """
         ).fetchone()
         total_signals = connection.execute(
-            "SELECT COUNT(*) FROM signals WHERE market = 'NSE' AND signal_type NOT LIKE '%SELL'"
+            "SELECT COUNT(*) FROM signals WHERE market = 'NSE' AND signal_type NOT LIKE '%SELL' AND signal_type NOT LIKE '%WATCH'"
         ).fetchone()[0]
 
     return {
@@ -175,7 +175,7 @@ def get_recent_signals(limit: int = 10) -> list[dict[str, object]]:
             SELECT market, symbol, signal_type, timeframe, pattern_name,
                    signal_date, close_price, created_at
             FROM signals
-            WHERE market = 'NSE' AND signal_type NOT LIKE '%SELL'
+            WHERE market = 'NSE' AND signal_type NOT LIKE '%SELL' AND signal_type NOT LIKE '%WATCH'
             ORDER BY created_at DESC
             LIMIT ?
             """,
