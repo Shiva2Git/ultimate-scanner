@@ -122,7 +122,7 @@ with st.expander("Combined strategy · Setup B — Impulse and Consolidation Bre
         **BUY setup**
         1. EMA 9 is above EMA 20 and price is above VWAP.
         2. Find a bullish impulse candle with body at least 60% of its range, body at least 0.8 × ATR(14), and volume at least 1.2 × the previous 20-bar average.
-        3. The impulse is followed by 1–5 consolidation candles. Each consolidation candle has body no more than 50% of its range and range no more than 75% of the impulse range. The pullback must hold around or above the impulse midpoint and remain below the impulse high.
+        3. The impulse is followed by 1–5 consolidation candles. Each consolidation candle has body no more than 50% of its range and range no more than 75% of the impulse range. Every consolidation candle must CLOSE at or above the 38.2% retracement level calculated from the impulse candle's Open-to-Close body. A wick may dip below this level if the candle closes back above it. Each consolidation high must remain below the impulse high.
         4. The latest completed candle must be bullish, have a real body at least 50% of its range, and close above the consolidation high, EMA 9 and VWAP, with volume at least 1.2 × the previous 20-bar average.
 
         Consolidation candles may be bullish or bearish and must be from the same trading session as the impulse and breakout. The breakout candle must close beyond the consolidation boundary; an intrabar wick break is not enough.
@@ -268,6 +268,7 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
             "EMA20",
             "VWAP",
             "Volume Ratio",
+            "Impulse 38.2% Body Level",
             "Reason",
         ]
         results = pd.DataFrame(
