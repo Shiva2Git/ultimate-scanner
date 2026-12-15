@@ -140,12 +140,10 @@ def _prepare_symbol_history(
     minutes = TIMEFRAME_MINUTES[timeframe]
     bar_end = frame.index + pd.Timedelta(minutes=minutes)
     market_close = frame.index.normalize() + pd.Timedelta(hours=15, minutes=30)
-    frame = frame[bar_end <= market_close]
-
+    completed_mask = bar_end <= market_close
     if selected_date == local_now.date():
-        frame = frame[bar_end.loc[frame.index] <= local_now] if hasattr(bar_end, "loc") else frame[
-            (frame.index + pd.Timedelta(minutes=minutes)) <= local_now
-        ]
+        completed_mask = completed_mask & (bar_end <= local_now)
+    frame = frame[completed_mask]
 
     session = frame[frame.index.date == selected_date]
     if session.empty:
