@@ -36,7 +36,7 @@ while default_scan_date.weekday() >= 5:
 
 page_header(
     "Day Candle Scanner",
-    "Find NSE stocks where a strong 3%–5% bullish daily candle is followed by two small bearish consolidation candles.",
+    "Find NSE stocks where a strong 3%–5% bullish daily candle is followed by two small consolidation candles, either bullish or bearish.",
     "NSE SCANNER",
 )
 
@@ -44,8 +44,8 @@ st.markdown(
     """
     <div class="panel">
       <p><span class="eyebrow">THREE-CANDLE DAILY PATTERN</span></p>
-      <h4 style="margin:8px 0 5px">Strong Bullish Impulse → Bearish Consolidation → Bearish Consolidation</h4>
-      <p class="muted">Candle 1 gain: 3%–5% · Candle 1 body: at least 60% of its range · Candles 2 and 3: bearish bodies no larger than 40% of their ranges.</p>
+      <h4 style="margin:8px 0 5px">Strong Bullish Impulse → Small Consolidation → Small Consolidation</h4>
+      <p class="muted">Candle 1 gain: 3%–5% · Candle 1 body: at least 60% of its range · Candles 2 and 3: bullish or bearish, with bodies no larger than 40% of their ranges.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -95,8 +95,9 @@ with st.expander("Exact candle rules"):
         - Real body must be at least 60% of the full high-to-low range.
         - Upper wick and lower wick must each be no more than 20% of the full range.
 
-        **Candle 2 and Candle 3 — bearish consolidation**
-        - Both candles must close below their opens.
+        **Candle 2 and Candle 3 — small-body consolidation**
+        - Each candle may be bullish (close above open) or bearish (close below open).
+        - Doji candles (close equal to open) are not accepted.
         - Each real body must be no more than 40% of its full high-to-low range.
         - Each upper wick and lower wick must be no more than 50% of its full range.
 
@@ -236,7 +237,7 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
             f'<div class="panel"><div class="eyebrow">PATTERN FORMED</div>'
             f'<h3 style="margin:8px 0 4px">{selected_symbol}</h3>'
             f'<p class="muted">Candle 1 gained {pattern["candle_1_gain_pct"]:.2f}%. '
-            f'The next two daily candles are bearish with small real bodies.</p></div>',
+            f'The next two daily candles are small-body consolidation candles; either candle may be bullish or bearish.</p></div>',
             unsafe_allow_html=True,
         )
 
@@ -260,7 +261,7 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
                     "Body %": pattern["candle_1_body_pct"],
                 },
                 {
-                    "Candle": "Candle 2 · Bearish consolidation",
+                    "Candle": "Candle 2 · Consolidation",
                     "Date": pattern["candle_2_date"],
                     "Open": pattern["candle_2_open"],
                     "High": pattern["candle_2_high"],
@@ -269,7 +270,7 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
                     "Body %": pattern["candle_2_body_pct"],
                 },
                 {
-                    "Candle": "Candle 3 · Bearish consolidation",
+                    "Candle": "Candle 3 · Consolidation",
                     "Date": pattern["candle_3_date"],
                     "Open": pattern["candle_3_open"],
                     "High": pattern["candle_3_high"],
@@ -316,8 +317,8 @@ if st.session_state.get("day_scan_date") == selected_date.isoformat():
 
             labels = [
                 ("C1 · 3–5% bullish", pattern["candle_1_date"], pattern["candle_1_high"]),
-                ("C2 · bearish", pattern["candle_2_date"], pattern["candle_2_high"]),
-                ("C3 · bearish", pattern["candle_3_date"], pattern["candle_3_high"]),
+                ("C2 · consolidation", pattern["candle_2_date"], pattern["candle_2_high"]),
+                ("C3 · consolidation", pattern["candle_3_date"], pattern["candle_3_high"]),
             ]
             for label, candle_date, candle_high in labels:
                 figure.add_annotation(
@@ -396,5 +397,5 @@ elif "day_scan_date" in st.session_state:
     )
 else:
     st.info(
-        "Choose a trading date and press Scan NSE. The scanner will test exactly three daily candles per stock: one strong bullish impulse followed by two bearish consolidation candles."
+        "Choose a trading date and press Scan NSE. The scanner will test exactly three daily candles per stock: one strong bullish impulse followed by two small-body consolidation candles that may be bullish or bearish."
     )
