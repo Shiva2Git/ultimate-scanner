@@ -23,8 +23,12 @@ from utils.database import (
 from utils.ui import apply_global_styles, page_header
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
-TIMEFRAMES = ["5m", "15m"]
+TIMEFRAMES = ["1D", "1h", "15m", "5m"]
 STRATEGIES = [COMBINED_STRATEGY]
+SCAN_MODES = [
+    "Impulse Pattern Watchlist — forming + breakout",
+    "Combined BUY Signals — VWAP OR Impulse breakout",
+]
 
 init_db()
 apply_global_styles()
@@ -34,17 +38,17 @@ today = now_local.date()
 earliest_date = today - timedelta(days=49)
 
 page_header(
-    "Intraday Strategy Scanner",
-    "Scan NSE EQ stocks with one combined BUY strategy: VWAP pullback continuation OR impulse-consolidation breakout, using 5m and 15m candles.",
-    "INTRADAY SCANNER",
+    "NSE Pattern Scanner",
+    "Find bullish impulse-and-consolidation bases while they are forming, or detect their confirmed breakout on daily and intraday charts.",
+    "PATTERN SCANNER",
 )
 
 st.markdown(
     """
     <div class="panel">
-      <p><span class="eyebrow">INTRADAY TREND FRAMEWORK</span></p>
-      <h4 style="margin:8px 0 5px">EMA 9 · EMA 20 · Session VWAP</h4>
-      <p class="muted">One combined BUY-only strategy with two alternative entry setups · 5-minute and 15-minute charts · Completed candles only.</p>
+      <p><span class="eyebrow">BULLISH IMPULSE → HIGH-LEVEL BASE</span></p>
+      <h4 style="margin:8px 0 5px">EMA 9 · EMA 20 · ATR(14) · Relative Volume</h4>
+      <p class="muted">Scan for a strong bullish impulse followed by a tight 1–5 candle consolidation, then track the confirmed breakout · 1D, 1H, 15m and 5m.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -53,7 +57,7 @@ st.markdown(
 c1, c2, c3 = st.columns(3)
 c1.metric("Market", "NSE EQ")
 c2.metric("Trend indicators", "EMA 9 / EMA 20")
-c3.metric("Intraday anchor", "Session VWAP")
+c3.metric("Pattern stages", "FORMING / BREAKOUT")
 
 date_col, timeframe_col = st.columns([1, 1.5])
 with date_col:
@@ -68,19 +72,24 @@ with timeframe_col:
     selected_timeframes = st.multiselect(
         "Timeframes to scan",
         options=TIMEFRAMES,
-        default=TIMEFRAMES,
-        help="The scanner evaluates each selected timeframe independently. It does not require a 15m signal to confirm a 5m signal.",
+        default=["5m", "15m"],
+        help="Select any combination of 1D, 1H, 15m and 5m. Each timeframe is evaluated independently.",
     )
 
-strategy_col, universe_col = st.columns([1, 1.4])
-with strategy_col:
-    selected_strategies = STRATEGIES
-    st.text_input(
-        "Active strategy",
-        value=COMBINED_STRATEGY,
-        disabled=True,
+mode_col, universe_col = st.columns([1, 1.4])
+with mode_col:
+    scan_mode = st.selectbox(
+        "Scan mode",
+        options=SCAN_MODES,
+        index=0,
+        help="Watchlist mode returns stocks whose impulse/base is still forming plus confirmed breakouts. Combined BUY mode keeps your existing VWAP OR Impulse entry signals.",
     )
-    st.caption("Both entry setups are active. Either setup can generate a BUY signal.")
+    pattern_watchlist = scan_mode == SCAN_MODES[0]
+    selected_strategies = [] if pattern_watchlist else STRATEGIES
+    if pattern_watchlist:
+        st.caption("Returns FORMING watchlist candidates and BREAKOUT confirmations. A FORMING row is not a BUY entry.")
+    else:
+        st.caption("Runs your existing combined BUY strategy. VWAP pullback is available on intraday charts; the impulse breakout path also supports 1D.")
 with universe_col:
     universe_upload = st.file_uploader(
         "Upload NSE equity universe CSV (optional)",
@@ -95,56 +104,68 @@ with universe_col:
 minimum_daily_volume = int(float(settings.get("min_daily_volume", "20000")))
 
 st.caption(
-    f"Selected session: {selected_date.strftime('%d %B %Y')} · "
-    "EMA 9 and EMA 20 are calculated on the selected chart timeframe. "
-    f"Minimum cumulative session volume: {minimum_daily_volume:,} shares. "
-    "VWAP resets at the start of each NSE trading session."
+    f"Data as of: {selected_date.strftime('%d %B %Y')} · "
+    "EMA 9 and EMA 20 are calculated on each selected timeframe. "
+    f"Minimum volume filter: {minimum_daily_volume:,} shares. "
+    "For 1D this is the completed daily candle volume; for intraday charts it is cumulative session volume."
 )
 
-if selected_date == today and now_local.time() < time(9, 20):
+if selected_date == today and now_local.time() < time(9, 20) and any(tf != "1D" for tf in selected_timeframes):
     st.warning("Very few completed intraday candles may be available before 9:20 AM IST.")
+if selected_date == today and now_local.time() < time(15, 30) and "1D" in selected_timeframes:
+    st.info("The 1D scan ignores today's unfinished daily candle and uses the latest completed daily candle.")
 
-with st.expander("Combined strategy · Setup A — VWAP Pullback Continuation"):
+if not pattern_watchlist:
+    with st.expander("Combined strategy · Setup A — VWAP Pullback Continuation"):
+        st.markdown(
+            """
+            **BUY setup — intraday only**
+            1. EMA 9 is above EMA 20, EMA 20 is rising, and the latest close is above VWAP.
+            2. The previous candle pulls back into the VWAP area: its low reaches within 0.20 ATR above VWAP or penetrates no more than 0.50 ATR below it.
+            3. The latest completed candle is bullish, closes above the pullback candle high, EMA 9 and VWAP, and its volume is at least the previous 20-bar average.
+
+            The trigger is the close of the confirmation candle. A wick touch alone does not generate a signal.
+            """
+        )
+
+with st.expander("Impulse & Consolidation pattern rules"):
     st.markdown(
         """
-        **BUY setup**
-        1. EMA 9 is above EMA 20, EMA 20 is rising, and the latest close is above VWAP.
-        2. The previous candle pulls back into the VWAP area: its low reaches within 0.20 ATR above VWAP or penetrates no more than 0.50 ATR below it.
-        3. The latest completed candle is bullish, closes above the pullback candle high, EMA 9 and VWAP, and its volume is at least the previous 20-bar average.
+        **Bullish impulse**
+        - Bullish candle with real body at least 60% of its full high-low range.
+        - Body at least 0.8 × ATR(14).
+        - Impulse volume at least 1.2 × the previous 20 candles' average volume.
 
-        The trigger is the close of the confirmation candle. A wick touch alone does not generate a signal.
-        """
-    )
+        **Consolidation base**
+        - 1–5 completed candles after the impulse.
+        - Each candle body no more than 50% of its range; each range no more than 75% of the impulse range.
+        - Every consolidation candle must CLOSE at or above the 38.2% retracement of the impulse candle's Open-to-Close body. A wick may penetrate below if its close holds above.
+        - Every consolidation high remains below the impulse high.
+        - Trend must remain bullish: EMA 9 > EMA 20 and price above EMA 9. For intraday charts, price must also be above session VWAP. For 1D, VWAP is not used.
 
-with st.expander("Combined strategy · Setup B — Impulse and Consolidation Breakout"):
-    st.markdown(
-        """
-        **BUY setup**
-        1. EMA 9 is above EMA 20 and price is above VWAP.
-        2. Find a bullish impulse candle with body at least 60% of its range, body at least 0.8 × ATR(14), and volume at least 1.2 × the previous 20-bar average.
-        3. The impulse is followed by 1–5 consolidation candles. Each consolidation candle has body no more than 50% of its range and range no more than 75% of the impulse range. Every consolidation candle must CLOSE at or above the 38.2% retracement level calculated from the impulse candle's Open-to-Close body. A wick may dip below this level if the candle closes back above it. Each consolidation high must remain below the impulse high.
-        4. The latest completed candle must be bullish, have a real body at least 50% of its range, and close above the consolidation high, EMA 9 and VWAP, with volume at least 1.2 × the previous 20-bar average.
-
-        Consolidation candles may be bullish or bearish and must be from the same trading session as the impulse and breakout. The breakout candle must close beyond the consolidation boundary; an intrabar wick break is not enough.
+        **Breakout**
+        - Latest completed candle is bullish, body at least 50% of its range.
+        - It closes above the consolidation high and EMA 9; intraday breakout also closes above VWAP.
+        - Breakout volume at least 1.2 × the previous 20 candles' average.
+        - Watchlist mode shows FORMING bases before breakout and BREAKOUT after confirmation.
         """
     )
 
 with st.expander("Indicator and data rules"):
     st.markdown(
         """
-        - EMA 9 and EMA 20 use closing prices from the selected timeframe.
-        - VWAP uses typical price × volume and resets at each trading session.
-        - ATR(14) is used to size the impulse and VWAP pullback zone.
-        - Relative volume compares the current candle with the average volume of the preceding 20 candles.
-        - The selected trading session's cumulative traded volume must also meet the Global Settings minimum daily volume (default 20,000 shares).
-        - Either Setup A or Setup B can trigger the combined BUY strategy; if both trigger on the same candle, one combined result is shown.
-        - The current unfinished candle is excluded. Only completed 5m/15m candles can trigger a signal.
-        - BUY setups only are scanned. SELL and short conditions are ignored.
+        - EMA 9, EMA 20, ATR(14) and relative volume use the selected candle timeframe.
+        - Relative volume compares each candle with the average volume of the preceding 20 candles.
+        - Session VWAP is calculated on 5m, 15m and 1H data; daily pattern checks do not use VWAP.
+        - The Global Settings volume threshold applies to the completed daily candle on 1D and cumulative session volume on intraday charts.
+        - 1D, 1H, 15m and 5m are scanned independently; one timeframe does not require confirmation from another.
+        - Only completed candles are evaluated. The current unfinished intraday candle and today's unfinished daily candle are excluded.
+        - Watchlist mode distinguishes FORMING patterns (not an entry signal) from confirmed BREAKOUTs. Combined BUY mode preserves the existing VWAP OR Impulse setup.
         """
     )
 
 run_scan = st.button(
-    f"Scan intraday · {selected_date.strftime('%d %b %Y')}",
+    f"Scan NSE patterns · {selected_date.strftime('%d %b %Y')}",
     type="primary",
     use_container_width=True,
     disabled=(not selected_timeframes),
@@ -175,7 +196,7 @@ if run_scan:
         maximum_price = float(settings.get("max_price", "3000"))
         minimum_daily_volume = int(float(settings.get("min_daily_volume", "20000")))
         progress_text.info(
-            f"Loaded {len(symbols):,} EQ stocks. Scanning {len(selected_timeframes)} timeframe(s) with the combined strategy and a {minimum_daily_volume:,}-share session-volume minimum..."
+            f"Loaded {len(symbols):,} EQ stocks. Scanning {len(selected_timeframes)} timeframe(s) in {scan_mode} mode with a {minimum_daily_volume:,}-share volume filter..."
         )
 
         for timeframe_index, timeframe in enumerate(selected_timeframes):
@@ -201,6 +222,7 @@ if run_scan:
                 min_daily_volume=minimum_daily_volume,
                 progress_callback=update_progress,
                 now=now_local,
+                pattern_watchlist=pattern_watchlist,
             )
             all_matches.extend(matches)
             all_stats[timeframe] = stats
@@ -216,8 +238,9 @@ if run_scan:
                 symbols_scanned=int(stats["symbols_scanned"]),
                 matches_found=int(stats["matches_found"]),
                 message=(
-                    "Strategies: "
-                    + ", ".join(selected_strategies)
+                    f"Mode: {scan_mode}. "
+                    + "Strategies: "
+                    + (", ".join(selected_strategies) if selected_strategies else "Impulse pattern watchlist")
                     + f". Data errors: {stats['counts']['data_error']}"
                 ),
             )
@@ -229,12 +252,18 @@ if run_scan:
         st.session_state["intraday_matches"] = all_matches
         st.session_state["intraday_stats"] = all_stats
         st.session_state["intraday_date"] = selected_date.isoformat()
+        st.session_state["intraday_scan_mode"] = scan_mode
+        st.session_state["intraday_result_key"] = (
+            selected_date.isoformat(),
+            scan_mode,
+            tuple(selected_timeframes),
+        )
         st.session_state["intraday_saved"] = saved_total
         st.session_state["intraday_timeframes"] = list(selected_timeframes)
         st.session_state["intraday_strategies"] = list(selected_strategies)
         progress.progress(1.0, text="Intraday scan completed")
         progress_text.success(
-            f"Completed: {len(all_matches)} signals from {len(symbols):,} EQ stocks across {', '.join(selected_timeframes)}."
+            f"Completed: {len(all_matches)} pattern results from {len(symbols):,} EQ stocks across {', '.join(selected_timeframes)}."
         )
     except FileNotFoundError as exc:
         progress.empty()
@@ -243,12 +272,18 @@ if run_scan:
         progress.empty()
         progress_text.error(f"Intraday scanner failed: {exc}")
 
-if st.session_state.get("intraday_date") == selected_date.isoformat():
+current_result_key = (
+    selected_date.isoformat(),
+    scan_mode,
+    tuple(selected_timeframes),
+)
+if st.session_state.get("intraday_result_key") == current_result_key:
     matches = st.session_state.get("intraday_matches", [])
     stats_by_timeframe = st.session_state.get("intraday_stats", {})
 
     st.write("")
-    st.subheader(f"Intraday signals · {selected_date.strftime('%d %B %Y')}")
+    result_heading = "Impulse pattern watchlist" if pattern_watchlist else "Combined BUY signals"
+    st.subheader(f"{result_heading} · {selected_date.strftime('%d %B %Y')}")
     m1, m2, m3 = st.columns(3)
     m1.metric("Timeframes scanned", len(stats_by_timeframe))
     m2.metric("Signals found", len(matches))
@@ -257,18 +292,21 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
     if matches:
         columns = [
             "Symbol",
+            "Pattern Status",
             "Strategy",
             "Setup",
             "Timeframe",
             "Side",
             "Candle Time",
             "Entry",
+            "Consolidation Bars",
+            "Breakout Level",
+            "Impulse 38.2% Body Level",
             "Session Volume",
             "EMA9",
             "EMA20",
             "VWAP",
             "Volume Ratio",
-            "Impulse 38.2% Body Level",
             "Reason",
         ]
         results = pd.DataFrame(
@@ -280,6 +318,8 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
             hide_index=True,
             column_config={
                 "Entry": st.column_config.NumberColumn(format="₹%.2f"),
+                "Breakout Level": st.column_config.NumberColumn(format="₹%.3f"),
+                "Impulse 38.2% Body Level": st.column_config.NumberColumn(format="₹%.3f"),
                 "Session Volume": st.column_config.NumberColumn(format="%d"),
                 "EMA9": st.column_config.NumberColumn(format="₹%.3f"),
                 "EMA20": st.column_config.NumberColumn(format="₹%.3f"),
@@ -289,7 +329,7 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
         )
     else:
         st.info(
-            "No completed candle triggered the selected strategies on this date. Check the diagnostics below before changing the strategy rules."
+            "No matching impulse/base or BUY setup was found on this date. Review the diagnostics and confirm that the selected timeframes have sufficient completed candles."
         )
 
     for timeframe, stats in stats_by_timeframe.items():
@@ -300,14 +340,14 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
                     "Universe": stats.get("symbols_total", 0),
                     "Symbols scanned": stats.get("symbols_scanned", 0),
                     "Matches": stats.get("matches_found", 0),
-                    "No intraday data": counts.get("no_data", 0),
+                    "No Yahoo data": counts.get("no_data", 0),
                     "No selected session": counts.get("no_selected_session", 0),
                     "No completed candles": counts.get("no_completed_bars", 0),
                     "Indicators not ready": counts.get("indicators_not_ready", 0),
                     "Indicator errors": counts.get("indicator_error", 0),
                     "Volume filter rejected": counts.get("volume_filter", 0),
                     "Price filter rejected": counts.get("price_filter", 0),
-                    "No strategy signal": counts.get("no_signal", 0),
+                    "No matching pattern/signal": counts.get("no_signal", 0),
                     "Data errors": counts.get("data_error", 0),
                 }
             )
@@ -315,9 +355,9 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
                 st.text(error)
 
     st.caption(
-        "Signals are generated only at completed candle closes. They are scanner detections, not guaranteed entries or profitability claims."
+        "FORMING means a bullish base is present but has not confirmed a breakout. BREAKOUT means the latest completed candle closed above the base high. These are scanner detections, not guaranteed entries or profitability claims."
     )
 else:
     st.info(
-        "Select the trading date and timeframes, then start the combined scan. The existing Day Candle Scanner remains separate."
+        "Choose a scan mode and one or more timeframes, then scan the NSE EQ universe. The existing Day Candle Scanner remains separate."
     )
