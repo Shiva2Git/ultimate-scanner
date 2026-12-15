@@ -15,21 +15,27 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 
 
 def load_nse_symbols(
-    csv_path: str = "equity_l.csv",
+    csv_path: object = "equity_l.csv",
     *,
     eq_series_only: bool = True,
 ) -> tuple[list[str], str | None]:
-    path = Path(csv_path)
-    if not path.is_absolute():
-        path = ROOT_DIR / path
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Stock universe file not found: {path.name}. Upload the NSE equity CSV to the repository root or update its filename in Global Settings."
-        )
+    if hasattr(csv_path, "read"):
+        csv_path.seek(0)
+        source_name = getattr(csv_path, "name", "uploaded CSV")
+        frame = pd.read_csv(csv_path)
+    else:
+        path = Path(str(csv_path))
+        if not path.is_absolute():
+            path = ROOT_DIR / path
+        if not path.exists():
+            raise FileNotFoundError(
+                f"Stock universe file not found: {path.name}. Upload the NSE equity CSV here or add it to the repository root."
+            )
+        source_name = path.name
+        frame = pd.read_csv(path)
 
-    frame = pd.read_csv(path)
     if frame.empty:
-        raise ValueError(f"The stock universe file {path.name} is empty.")
+        raise ValueError(f"The stock universe file {source_name} is empty.")
 
     frame.columns = [str(column).strip().upper() for column in frame.columns]
     symbol_column = next(
@@ -45,7 +51,7 @@ def load_nse_symbols(
             symbol_column = frame.columns[0]
         else:
             raise ValueError(
-                f"Could not identify a symbol column in {path.name}. Expected SYMBOL or TRADINGSYMBOL."
+                f"Could not identify a symbol column in {source_name}. Expected SYMBOL or TRADINGSYMBOL."
             )
 
     series_column = next(
