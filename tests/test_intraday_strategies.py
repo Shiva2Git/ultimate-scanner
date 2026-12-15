@@ -115,6 +115,7 @@ class ImpulseBreakoutTests(unittest.TestCase):
         frame["EMA9"] = 106.0
         frame["EMA20"] = 104.0
         frame["VWAP"] = 103.0
+        frame.iloc[-1, frame.columns.get_loc("EMA9")] = 105.5
         frame["ATR14"] = 3.0
         frame["REL_VOLUME"] = 1.5
 
