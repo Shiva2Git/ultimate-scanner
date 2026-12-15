@@ -108,6 +108,31 @@ class VWAPPullbackTests(unittest.TestCase):
 
         self.assertIsNone(signal)
 
+    def test_detects_bearish_vwap_pullback_continuation(self) -> None:
+        frame = make_indicator_frame()
+        frame.iloc[-4, frame.columns.get_loc("EMA20")] = 99.2
+
+        frame.iloc[-2, frame.columns.get_loc("Open")] = 100.0
+        frame.iloc[-2, frame.columns.get_loc("High")] = 100.2
+        frame.iloc[-2, frame.columns.get_loc("Low")] = 99.0
+        frame.iloc[-2, frame.columns.get_loc("Close")] = 99.9
+        frame.iloc[-2, frame.columns.get_loc("VWAP")] = 100.0
+        frame.iloc[-2, frame.columns.get_loc("ATR14")] = 1.0
+
+        frame.iloc[-1, frame.columns.get_loc("Open")] = 100.0
+        frame.iloc[-1, frame.columns.get_loc("High")] = 100.2
+        frame.iloc[-1, frame.columns.get_loc("Low")] = 97.5
+        frame.iloc[-1, frame.columns.get_loc("Close")] = 98.0
+        frame.iloc[-1, frame.columns.get_loc("EMA9")] = 98.8
+        frame.iloc[-1, frame.columns.get_loc("EMA20")] = 99.0
+        frame.iloc[-1, frame.columns.get_loc("VWAP")] = 99.5
+        frame.iloc[-1, frame.columns.get_loc("REL_VOLUME")] = 1.3
+
+        signal = detect_vwap_pullback_continuation(frame, timeframe="5m")
+
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal["Side"], "SELL")
+
 
 class ImpulseBreakoutTests(unittest.TestCase):
     def make_breakout_frame(self) -> pd.DataFrame:
@@ -159,6 +184,39 @@ class ImpulseBreakoutTests(unittest.TestCase):
         signal = detect_impulse_consolidation_breakout(frame, timeframe="5m")
 
         self.assertIsNone(signal)
+
+    def test_detects_bearish_impulse_consolidation_breakout(self) -> None:
+        frame = self.make_breakout_frame()
+        frame["EMA9"] = 95.0
+        frame["EMA20"] = 96.0
+        frame["VWAP"] = 98.0
+        frame.iloc[-1, frame.columns.get_loc("EMA9")] = 95.0
+
+        frame.iloc[-3, frame.columns.get_loc("Open")] = 100.0
+        frame.iloc[-3, frame.columns.get_loc("High")] = 100.5
+        frame.iloc[-3, frame.columns.get_loc("Low")] = 95.5
+        frame.iloc[-3, frame.columns.get_loc("Close")] = 96.0
+        frame.iloc[-3, frame.columns.get_loc("RANGE")] = 5.0
+        frame.iloc[-3, frame.columns.get_loc("BODY_PCT")] = 80.0
+
+        frame.iloc[-2, frame.columns.get_loc("Open")] = 96.0
+        frame.iloc[-2, frame.columns.get_loc("High")] = 97.0
+        frame.iloc[-2, frame.columns.get_loc("Low")] = 95.8
+        frame.iloc[-2, frame.columns.get_loc("Close")] = 96.2
+        frame.iloc[-2, frame.columns.get_loc("RANGE")] = 1.2
+        frame.iloc[-2, frame.columns.get_loc("BODY_PCT")] = 16.67
+
+        frame.iloc[-1, frame.columns.get_loc("Open")] = 95.8
+        frame.iloc[-1, frame.columns.get_loc("High")] = 96.0
+        frame.iloc[-1, frame.columns.get_loc("Low")] = 94.0
+        frame.iloc[-1, frame.columns.get_loc("Close")] = 94.5
+        frame.iloc[-1, frame.columns.get_loc("RANGE")] = 2.0
+        frame.iloc[-1, frame.columns.get_loc("BODY_PCT")] = 65.0
+
+        signal = detect_impulse_consolidation_breakout(frame, timeframe="5m")
+
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal["Side"], "SELL")
 
 
 if __name__ == "__main__":
