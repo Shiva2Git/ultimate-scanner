@@ -8,7 +8,7 @@ from typing import Callable
 import pandas as pd
 
 from markets.nse.data_provider import fetch_daily_ohlcv
-from markets.nse.pattern_detector import detect_three_candle_impulse_consolidation
+from markets.nse.pattern_detector import analyze_three_candle_impulse_consolidation
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -92,7 +92,7 @@ def _scan_one_symbol(
     min_price: float,
     max_price: float,
     min_daily_volume: int,
-) -> tuple[dict[str, object] | None, str | None]:
+) -> tuple[dict[str, object] | None, str | None, list[str]]:
     # A 45-calendar-day window comfortably contains three NSE trading sessions,
     # including weeks with exchange holidays, without downloading years of data.
     start_date = selected_date - timedelta(days=45)
@@ -104,15 +104,15 @@ def _scan_one_symbol(
         end=end_date,
     )
     if candles.empty:
-        return None, "no_data"
+        return None, "no_data", []
 
     candles = candles.sort_index()
     candles = candles[candles.index.date <= selected_date]
     if candles.empty or candles.index[-1].date() != selected_date:
-        return None, "no_selected_day_candle"
+        return None, "no_selected_day_candle", []
 
     if len(candles) < 3:
-        return None, "insufficient_daily_candles"
+        return None, "insufficient_daily_candles", []
 
     last_three = candles.tail(3)
     day_3 = last_three.iloc[-1]
@@ -120,13 +120,13 @@ def _scan_one_symbol(
     volume = int(float(day_3["Volume"]))
 
     if not min_price <= close_price <= max_price:
-        return None, "price_filter"
+        return None, "price_filter", []
     if volume < min_daily_volume:
-        return None, "volume_filter"
+        return None, "volume_filter", []
 
-    pattern = detect_three_candle_impulse_consolidation(last_three)
+    pattern, pattern_failures = analyze_three_candle_impulse_consolidation(last_three)
     if pattern is None:
-        return None, "pattern_not_found"
+        return None, "pattern_not_found", pattern_failures
 
     row = {
         "Symbol": symbol,
@@ -144,7 +144,7 @@ def _scan_one_symbol(
         "Candle 1 Low": pattern["candle_1_low"],
         "_pattern": pattern,
     }
-    return row, None
+    return row, None, []
 
 
 def scan_nse_universe(
@@ -167,6 +167,7 @@ def scan_nse_universe(
         "pattern_not_found": 0,
         "data_error": 0,
     }
+    pattern_failures: dict[str, int] = {}
     errors: list[str] = []
     total = len(symbols)
     completed = 0
@@ -187,11 +188,13 @@ def scan_nse_universe(
         for future in as_completed(futures):
             symbol = futures[future]
             try:
-                row, reason = future.result()
+                row, reason, symbol_pattern_failures = future.result()
                 if row is not None:
                     matches.append(row)
                 elif reason:
                     counts[reason] += 1
+                for failure in symbol_pattern_failures:
+                    pattern_failures[failure] = pattern_failures.get(failure, 0) + 1
             except Exception as exc:
                 counts["data_error"] += 1
                 if len(errors) < 8:
@@ -213,6 +216,7 @@ def scan_nse_universe(
         "symbols_scanned": total - counts["data_error"] - counts["no_data"],
         "matches_found": len(matches),
         "counts": counts,
+        "pattern_failures": pattern_failures,
         "errors": errors,
     }
     return matches, stats
