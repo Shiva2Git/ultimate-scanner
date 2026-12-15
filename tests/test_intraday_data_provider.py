@@ -69,6 +69,22 @@ class IntradayDataProviderTests(unittest.TestCase):
         self.assertFalse(results["ALPHA"].empty)
         self.assertTrue(results["BETA"].empty)
 
+    def test_supports_hourly_interval(self) -> None:
+        raw = make_batch(["ALPHA.NS"])
+        with patch.object(intraday_data_provider.yf, "download", return_value=raw) as download:
+            results, errors = intraday_data_provider.fetch_intraday_ohlcv_batch(
+                ["ALPHA"],
+                interval="1h",
+                start="2026-12-08",
+                end="2026-12-16",
+                batch_size=1,
+                cache_ttl_seconds=0,
+            )
+
+        self.assertEqual(errors, {})
+        self.assertFalse(results["ALPHA"].empty)
+        self.assertEqual(download.call_args.kwargs["interval"], "1h")
+
     def test_rejects_unsupported_timeframe(self) -> None:
         with self.assertRaises(ValueError):
             intraday_data_provider.fetch_intraday_ohlcv_batch(
