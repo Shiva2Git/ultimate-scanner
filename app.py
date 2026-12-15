@@ -1,12 +1,13 @@
 import streamlit as st
 from datetime import datetime, time, timedelta
 import sqlite3,json,threading,io
+from time import monotonic
 import pandas as pd
 import requests
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from engine import IST, MINUTES, batches, detect
+from engine import IST, MINUTES, batches, detect, universe
 
 st.set_page_config(page_title="Ultimate Scanner",layout="wide")
 DEFAULT={"timeframe":"5m","min_price":0,"max_price":3000,"volume":20000,"enabled":False}
@@ -41,12 +42,21 @@ def send(token,chat,text,picture=None):
     data={"chat_id":chat,"caption" if picture else "text":text}
     r=requests.post(f"https://api.telegram.org/bot{token}/{method}",data=data,files={"photo":("chart.png",picture)} if picture else None,timeout=30)
     r.raise_for_status()
-def scan(cfg,day,live=False,credentials=None):
+def scan(cfg,day,live=False,credentials=None,progress=None):
     rows=[]
     tf=cfg["timeframe"]
     now=datetime.now(IST)
+    total=len(universe())
+    completed=successful=failed=0
+    started=monotonic()
+    if progress: progress(total,completed,successful,failed,0.0,"")
     for symbol,f in batches(day,tf):
-        if f is None or f.empty: continue
+        completed+=1
+        valid=f is not None and not f.empty
+        successful+=int(valid)
+        failed+=int(not valid)
+        if progress: progress(total,completed,successful,failed,monotonic()-started,symbol)
+        if not valid: continue
         if tf=="1d":
             ends=f.index.normalize()+pd.Timedelta(hours=15,minutes=30)
         else:
@@ -73,7 +83,29 @@ def scan(cfg,day,live=False,credentials=None):
                     except Exception:
                         with db() as c: c.execute("delete from alerts where day=? and symbol=?",(str(day),symbol))
             if not live and res["Status"]=="BUY": break
+    if progress: progress(total,completed,successful,failed,monotonic()-started,"Complete")
     return rows
+
+def progress_panel():
+    st.subheader("Scanning all NSE EQ stocks")
+    bar=st.progress(0.0)
+    metrics=st.empty()
+    detail=st.empty()
+    def duration(seconds):
+        m,s=divmod(int(max(0,seconds)),60)
+        return f"{m:02d}m {s:02d}s"
+    def update(total,done,success,failed,elapsed,symbol):
+        fraction=done/total if total else 1.0
+        bar.progress(fraction,text=f"{done:,}/{total:,} processed ({fraction:.1%})")
+        with metrics.container():
+            cols=st.columns(4)
+            for col,label,value in zip(cols,["Total stocks","Downloaded","Pending","Failed / no data"],[total,success,total-done,failed]):
+                col.metric(label,f"{value:,}")
+            a,b=st.columns(2)
+            a.metric("Elapsed time",duration(elapsed))
+            b.metric("Estimated remaining",duration(elapsed*(total-done)/done) if done else "Calculating…")
+        detail.caption(f"Batch {(done+39)//40} of {(total+39)//40} · 40 stocks per batch · {symbol or 'Preparing download'} · Includes download and analysis time")
+    return update
 @st.cache_resource
 def lock(): return threading.Lock()
 def credentials():
@@ -132,7 +164,7 @@ elif page=="Dashboard":
         if lock().acquire(False):
             try:
                 with st.spinner("Scanning NSE EQ"):
-                    rows=scan(cfg,datetime.now(IST).date(),True,credentials())
+                    rows=scan(cfg,datetime.now(IST).date(),True,credentials(),progress=progress_panel())
                 with db() as c: c.execute("insert or replace into results values (1,?)",(json.dumps(rows),))
             finally: lock().release()
         else: st.warning("Scan already running")
@@ -143,7 +175,7 @@ else:
     st.write("Timeframe:",cfg["timeframe"])
     if st.button("Run backtest"):
         with st.spinner("Scanning all NSE EQ stocks"):
-            st.session_state["backtest"]=scan(cfg,day)
+            st.session_state["backtest"]=scan(cfg,day,progress=progress_panel())
     rows=st.session_state.get("backtest",[])
     st.dataframe(rows)
     st.download_button("CSV",pd.DataFrame(rows).to_csv(index=False),"backtest.csv")
