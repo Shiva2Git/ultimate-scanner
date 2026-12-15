@@ -10,6 +10,7 @@ The NSE phase contains four pages:
 2. Global Settings
 3. Day Candle Scanner
 4. Intraday Strategy Scanner
+5. Intraday Historical Backtest
 
 The first phase supports NSE equities only. XAUUSD may be added later as a separate market module.
 
@@ -39,6 +40,21 @@ The intraday scanner evaluates NSE EQ symbols on 5-minute and 15-minute candles.
 - Common price limits and the minimum daily-volume threshold come from Global Settings. The intraday scanner requires at least the configured cumulative traded volume in the selected session (default 20,000 shares), in addition to the existing relative-volume confirmations for each setup.
 
 Yahoo Finance intraday data is limited to the most recent 60 days. This provider is used for recent intraday scans and is not a long-history tick-data archive.
+
+## Intraday Historical Backtest
+
+The historical backtest uses the same combined BUY strategy detector as the live Intraday Strategy Scanner. It supports selected NSE EQ symbols on 5m or 15m candles over Yahoo Finance's recent intraday history window.
+
+- Signal is evaluated at the completed candle close; simulated entry is the next candle OPEN.
+- Exit is the last available candle CLOSE in the same session. Positions do not carry overnight.
+- One trade per symbol per trading session is allowed.
+- The configured minimum session volume (default 20,000 shares) must already be reached at the signal candle.
+- Position quantity is the whole-share amount affordable from the selected capital per trade.
+- Estimated round-trip charges and per-side slippage are configurable and shown separately from gross P&L.
+- No stop-loss or target is added; this first backtest phase uses a same-session time exit.
+- Up to 100 symbols can be selected per run to keep Streamlit Cloud resource usage bounded.
+
+Backtest outputs include net/gross P&L, win rate, profit factor, drawdown, an equity curve and a downloadable trade log. Results depend on Yahoo historical data quality and the explicit execution assumptions; they are not evidence of future profitability.
 
 ## Yahoo download performance
 
