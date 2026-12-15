@@ -12,6 +12,7 @@ from markets.nse.intraday_strategies import (
     COMBINED_STRATEGY_KEY,
     VWAP_STRATEGY,
     detect_impulse_consolidation_breakout,
+    detect_impulse_consolidation_pattern,
     detect_vwap_pullback_continuation,
     evaluate_intraday_strategies,
 )
@@ -268,6 +269,75 @@ class ImpulseBreakoutTests(unittest.TestCase):
         signal = detect_impulse_consolidation_breakout(frame, timeframe="5m")
 
         self.assertIsNone(signal)
+
+    def test_detects_forming_pattern_on_daily_timeframe(self) -> None:
+        frame = make_indicator_frame()
+        frame.index = pd.date_range(
+            "2026-11-04",
+            periods=len(frame),
+            freq="B",
+        )
+        frame["EMA9"] = 103.0
+        frame["EMA20"] = 102.0
+        frame["VWAP"] = 102.5
+
+        frame.iloc[-2, frame.columns.get_loc("Open")] = 100.0
+        frame.iloc[-2, frame.columns.get_loc("High")] = 105.0
+        frame.iloc[-2, frame.columns.get_loc("Low")] = 99.0
+        frame.iloc[-2, frame.columns.get_loc("Close")] = 104.0
+        frame.iloc[-2, frame.columns.get_loc("RANGE")] = 6.0
+        frame.iloc[-2, frame.columns.get_loc("BODY_PCT")] = 66.67
+        frame.iloc[-2, frame.columns.get_loc("ATR14")] = 3.0
+        frame.iloc[-2, frame.columns.get_loc("REL_VOLUME")] = 1.5
+
+        frame.iloc[-1, frame.columns.get_loc("Open")] = 104.0
+        frame.iloc[-1, frame.columns.get_loc("High")] = 104.8
+        frame.iloc[-1, frame.columns.get_loc("Low")] = 103.0
+        frame.iloc[-1, frame.columns.get_loc("Close")] = 104.5
+        frame.iloc[-1, frame.columns.get_loc("RANGE")] = 1.8
+        frame.iloc[-1, frame.columns.get_loc("BODY_PCT")] = 27.78
+        frame.iloc[-1, frame.columns.get_loc("EMA9")] = 104.2
+        frame.iloc[-1, frame.columns.get_loc("EMA20")] = 103.0
+        frame.iloc[-1, frame.columns.get_loc("VWAP")] = 102.5
+
+        pattern = detect_impulse_consolidation_pattern(frame, timeframe="1D")
+
+        self.assertIsNotNone(pattern)
+        self.assertEqual(pattern["Pattern Status"], "FORMING")
+        self.assertEqual(pattern["Side"], "WATCH")
+        self.assertEqual(pattern["Consolidation Bars"], 1)
+        self.assertAlmostEqual(pattern["Impulse 38.2% Body Level"], 102.472, places=3)
+
+    def test_detects_forming_pattern_on_hourly_timeframe(self) -> None:
+        frame = make_indicator_frame()
+        frame["EMA9"] = 103.0
+        frame["EMA20"] = 102.0
+        frame["VWAP"] = 102.5
+
+        frame.iloc[-2, frame.columns.get_loc("Open")] = 100.0
+        frame.iloc[-2, frame.columns.get_loc("High")] = 105.0
+        frame.iloc[-2, frame.columns.get_loc("Low")] = 99.0
+        frame.iloc[-2, frame.columns.get_loc("Close")] = 104.0
+        frame.iloc[-2, frame.columns.get_loc("RANGE")] = 6.0
+        frame.iloc[-2, frame.columns.get_loc("BODY_PCT")] = 66.67
+        frame.iloc[-2, frame.columns.get_loc("ATR14")] = 3.0
+        frame.iloc[-2, frame.columns.get_loc("REL_VOLUME")] = 1.5
+
+        frame.iloc[-1, frame.columns.get_loc("Open")] = 104.0
+        frame.iloc[-1, frame.columns.get_loc("High")] = 104.8
+        frame.iloc[-1, frame.columns.get_loc("Low")] = 103.0
+        frame.iloc[-1, frame.columns.get_loc("Close")] = 104.5
+        frame.iloc[-1, frame.columns.get_loc("RANGE")] = 1.8
+        frame.iloc[-1, frame.columns.get_loc("BODY_PCT")] = 27.78
+        frame.iloc[-1, frame.columns.get_loc("EMA9")] = 104.2
+        frame.iloc[-1, frame.columns.get_loc("EMA20")] = 103.0
+        frame.iloc[-1, frame.columns.get_loc("VWAP")] = 102.5
+
+        pattern = detect_impulse_consolidation_pattern(frame, timeframe="1h")
+
+        self.assertIsNotNone(pattern)
+        self.assertEqual(pattern["Pattern Status"], "FORMING")
+        self.assertEqual(pattern["Timeframe"], "1h")
 
     def test_ignores_bearish_impulse_consolidation_breakout(self) -> None:
         frame = self.make_breakout_frame()
