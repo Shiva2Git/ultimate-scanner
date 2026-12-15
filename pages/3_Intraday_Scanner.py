@@ -13,7 +13,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from markets.nse.intraday_scanner import load_intraday_universe, scan_intraday_universe
-from markets.nse.intraday_strategies import BREAKOUT_STRATEGY, VWAP_STRATEGY
+from markets.nse.intraday_strategies import COMBINED_STRATEGY
 from utils.database import (
     get_settings,
     init_db,
@@ -24,7 +24,7 @@ from utils.ui import apply_global_styles, page_header
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 TIMEFRAMES = ["5m", "15m"]
-STRATEGIES = [VWAP_STRATEGY, BREAKOUT_STRATEGY]
+STRATEGIES = [COMBINED_STRATEGY]
 
 init_db()
 apply_global_styles()
@@ -35,7 +35,7 @@ earliest_date = today - timedelta(days=49)
 
 page_header(
     "Intraday Strategy Scanner",
-    "Scan NSE EQ stocks for VWAP pullback continuation and impulse-consolidation breakouts using 5m and 15m candles.",
+    "Scan NSE EQ stocks with one combined BUY strategy: VWAP pullback continuation OR impulse-consolidation breakout, using 5m and 15m candles.",
     "INTRADAY SCANNER",
 )
 
@@ -44,7 +44,7 @@ st.markdown(
     <div class="panel">
       <p><span class="eyebrow">INTRADAY TREND FRAMEWORK</span></p>
       <h4 style="margin:8px 0 5px">EMA 9 · EMA 20 · Session VWAP</h4>
-      <p class="muted">Two independent BUY-only strategies · 5-minute and 15-minute charts · Signals only after the trigger candle has closed.</p>
+      <p class="muted">One combined BUY-only strategy with two alternative entry setups · 5-minute and 15-minute charts · Completed candles only.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -74,11 +74,13 @@ with timeframe_col:
 
 strategy_col, universe_col = st.columns([1, 1.4])
 with strategy_col:
-    selected_strategies = st.multiselect(
-        "Strategies to scan",
-        options=STRATEGIES,
-        default=STRATEGIES,
+    selected_strategies = STRATEGIES
+    st.text_input(
+        "Active strategy",
+        value=COMBINED_STRATEGY,
+        disabled=True,
     )
+    st.caption("Both entry setups are active. Either setup can generate a BUY signal.")
 with universe_col:
     universe_upload = st.file_uploader(
         "Upload NSE equity universe CSV (optional)",
@@ -90,16 +92,19 @@ with universe_col:
         "EQ-series filtering is applied when SERIES is present."
     )
 
+minimum_daily_volume = int(float(settings.get("min_daily_volume", "20000")))
+
 st.caption(
     f"Selected session: {selected_date.strftime('%d %B %Y')} · "
     "EMA 9 and EMA 20 are calculated on the selected chart timeframe. "
+    f"Minimum cumulative session volume: {minimum_daily_volume:,} shares. "
     "VWAP resets at the start of each NSE trading session."
 )
 
 if selected_date == today and now_local.time() < time(9, 20):
     st.warning("Very few completed intraday candles may be available before 9:20 AM IST.")
 
-with st.expander("Strategy 1 · VWAP Pullback Continuation"):
+with st.expander("Combined strategy · Setup A — VWAP Pullback Continuation"):
     st.markdown(
         """
         **BUY setup**
@@ -111,7 +116,7 @@ with st.expander("Strategy 1 · VWAP Pullback Continuation"):
         """
     )
 
-with st.expander("Strategy 2 · Impulse and Consolidation Breakout"):
+with st.expander("Combined strategy · Setup B — Impulse and Consolidation Breakout"):
     st.markdown(
         """
         **BUY setup**
@@ -131,6 +136,8 @@ with st.expander("Indicator and data rules"):
         - VWAP uses typical price × volume and resets at each trading session.
         - ATR(14) is used to size the impulse and VWAP pullback zone.
         - Relative volume compares the current candle with the average volume of the preceding 20 candles.
+        - The selected trading session's cumulative traded volume must also meet the Global Settings minimum daily volume (default 20,000 shares).
+        - Either Setup A or Setup B can trigger the combined BUY strategy; if both trigger on the same candle, one combined result is shown.
         - The current unfinished candle is excluded. Only completed 5m/15m candles can trigger a signal.
         - BUY setups only are scanned. SELL and short conditions are ignored.
         """
@@ -140,7 +147,7 @@ run_scan = st.button(
     f"Scan intraday · {selected_date.strftime('%d %b %Y')}",
     type="primary",
     use_container_width=True,
-    disabled=(not selected_timeframes or not selected_strategies),
+    disabled=(not selected_timeframes),
 )
 
 if run_scan:
@@ -166,8 +173,9 @@ if run_scan:
 
         minimum_price = float(settings.get("min_price", "150"))
         maximum_price = float(settings.get("max_price", "3000"))
+        minimum_daily_volume = int(float(settings.get("min_daily_volume", "20000")))
         progress_text.info(
-            f"Loaded {len(symbols):,} EQ stocks. Scanning {len(selected_timeframes)} timeframe(s) and {len(selected_strategies)} strategy/strategies..."
+            f"Loaded {len(symbols):,} EQ stocks. Scanning {len(selected_timeframes)} timeframe(s) with the combined strategy and a {minimum_daily_volume:,}-share session-volume minimum..."
         )
 
         for timeframe_index, timeframe in enumerate(selected_timeframes):
@@ -190,6 +198,7 @@ if run_scan:
                 enabled_strategies=selected_strategies,
                 min_price=minimum_price,
                 max_price=maximum_price,
+                min_daily_volume=minimum_daily_volume,
                 progress_callback=update_progress,
                 now=now_local,
             )
@@ -249,10 +258,12 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
         columns = [
             "Symbol",
             "Strategy",
+            "Setup",
             "Timeframe",
             "Side",
             "Candle Time",
             "Entry",
+            "Session Volume",
             "EMA9",
             "EMA20",
             "VWAP",
@@ -268,6 +279,7 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
             hide_index=True,
             column_config={
                 "Entry": st.column_config.NumberColumn(format="₹%.2f"),
+                "Session Volume": st.column_config.NumberColumn(format="%,d"),
                 "EMA9": st.column_config.NumberColumn(format="₹%.3f"),
                 "EMA20": st.column_config.NumberColumn(format="₹%.3f"),
                 "VWAP": st.column_config.NumberColumn(format="₹%.3f"),
@@ -292,6 +304,7 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
                     "No completed candles": counts.get("no_completed_bars", 0),
                     "Indicators not ready": counts.get("indicators_not_ready", 0),
                     "Indicator errors": counts.get("indicator_error", 0),
+                    "Volume filter rejected": counts.get("volume_filter", 0),
                     "Price filter rejected": counts.get("price_filter", 0),
                     "No strategy signal": counts.get("no_signal", 0),
                     "Data errors": counts.get("data_error", 0),
@@ -305,5 +318,5 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
     )
 else:
     st.info(
-        "Select the trading date, timeframes and strategies, then start the scan. The existing Day Candle Scanner remains separate."
+        "Select the trading date and timeframes, then start the combined scan. The existing Day Candle Scanner remains separate."
     )
