@@ -53,7 +53,8 @@ The historical backtest uses the same combined BUY strategy detector as the live
 - Estimated round-trip charges and per-side slippage are configurable and shown separately from gross P&L.
 - No stop-loss or target is added; this first backtest phase uses a same-session time exit.
 - Select one completed trading date per run; the engine fetches a 10-calendar-day warm-up before that date.
-- Up to 100 symbols can be selected per run. Ten symbols are preselected so the Run button is enabled immediately when the equity universe loads.
+- All NSE EQ symbols from the configured equity universe are selected by default. A custom subset can be selected by turning off the all-stocks option.
+- Historical downloads are processed in batches of 50 symbols to avoid a single oversized Yahoo Finance request. Full-universe runs may take longer and can be affected by Yahoo rate limits or Streamlit Cloud resource limits.
 
 Backtest outputs include net/gross P&L, win rate, profit factor, drawdown, an equity curve and a downloadable trade log. Results depend on Yahoo historical data quality and the explicit execution assumptions; they are not evidence of future profitability.
 
