@@ -133,6 +133,10 @@ def _prepare_symbol_history(
     if frame.empty:
         return pd.DataFrame(), "no_selected_session"
 
+    available_session = frame[frame.index.date == selected_date]
+    if available_session.empty:
+        return pd.DataFrame(), "no_selected_session"
+
     minutes = TIMEFRAME_MINUTES[timeframe]
     if selected_date == _local_now(now).date():
         current_time = _local_now(now)
