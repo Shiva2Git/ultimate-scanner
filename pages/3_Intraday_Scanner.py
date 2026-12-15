@@ -140,7 +140,7 @@ with st.expander("Impulse & Consolidation pattern rules"):
         - 1–5 completed candles after the impulse.
         - Each candle body no more than 50% of its range; each range no more than 75% of the impulse range.
         - Every consolidation candle must CLOSE at or above the 38.2% retracement of the impulse candle's Open-to-Close body. A wick may penetrate below if its close holds above.
-        - Every consolidation high remains below the impulse high.
+        - Every consolidation high remains at or below the impulse high; a retest is allowed, but a move above the impulse high is not part of the base.
         - Trend must remain bullish: EMA 9 > EMA 20 and price above EMA 9. For intraday charts, price must also be above session VWAP. For 1D, VWAP is not used.
 
         **Breakout**
@@ -328,6 +328,13 @@ if st.session_state.get("intraday_result_key") == current_result_key:
                 "VWAP": st.column_config.NumberColumn(format="₹%.3f"),
                 "Volume Ratio": st.column_config.NumberColumn(format="%.2fx"),
             },
+        )
+        st.download_button(
+            "Download pattern list CSV",
+            data=results.to_csv(index=False).encode("utf-8"),
+            file_name=f"nse_pattern_list_{selected_date}_{'-'.join(selected_timeframes)}.csv",
+            mime="text/csv",
+            use_container_width=True,
         )
     else:
         st.info(
