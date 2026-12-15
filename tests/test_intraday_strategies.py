@@ -108,7 +108,7 @@ class VWAPPullbackTests(unittest.TestCase):
 
         self.assertIsNone(signal)
 
-    def test_detects_bearish_vwap_pullback_continuation(self) -> None:
+    def test_ignores_bearish_vwap_pullback(self) -> None:
         frame = make_indicator_frame()
         frame.iloc[-4, frame.columns.get_loc("EMA20")] = 99.2
 
@@ -130,8 +130,7 @@ class VWAPPullbackTests(unittest.TestCase):
 
         signal = detect_vwap_pullback_continuation(frame, timeframe="5m")
 
-        self.assertIsNotNone(signal)
-        self.assertEqual(signal["Side"], "SELL")
+        self.assertIsNone(signal)
 
 
 class ImpulseBreakoutTests(unittest.TestCase):
@@ -185,7 +184,7 @@ class ImpulseBreakoutTests(unittest.TestCase):
 
         self.assertIsNone(signal)
 
-    def test_detects_bearish_impulse_consolidation_breakout(self) -> None:
+    def test_ignores_bearish_impulse_consolidation_breakout(self) -> None:
         frame = self.make_breakout_frame()
         frame["EMA9"] = 95.0
         frame["EMA20"] = 96.0
@@ -215,8 +214,7 @@ class ImpulseBreakoutTests(unittest.TestCase):
 
         signal = detect_impulse_consolidation_breakout(frame, timeframe="5m")
 
-        self.assertIsNotNone(signal)
-        self.assertEqual(signal["Side"], "SELL")
+        self.assertIsNone(signal)
 
 
 if __name__ == "__main__":
