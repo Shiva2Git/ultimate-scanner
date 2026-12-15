@@ -53,7 +53,8 @@ def simulate_symbol_trades(
     for position, timestamp in enumerate(frame.index):
         session = timestamp.date()
         session_last_index[session] = position
-        volume = int(frame.iloc[position].get("SESSION_VOLUME", 0) or 0)
+        volume_value = pd.to_numeric(frame.iloc[position].get("SESSION_VOLUME", 0), errors="coerce")
+        volume = int(volume_value) if pd.notna(volume_value) else 0
         session_max_volume[session] = max(session_max_volume.get(session, 0), volume)
 
     low_volume_sessions = sum(
@@ -81,14 +82,14 @@ def simulate_symbol_trades(
             continue
 
         signal_bar = frame.iloc[position]
-        session_volume = int(float(signal_bar.get("SESSION_VOLUME", 0) or 0))
+        session_volume_value = pd.to_numeric(
+            signal_bar.get("SESSION_VOLUME", 0), errors="coerce"
+        )
+        session_volume = int(session_volume_value) if pd.notna(session_volume_value) else 0
         if session_volume < minimum_session_volume:
             continue
 
         signal_close = float(signal_bar["Close"])
-        if not min_price <= signal_close <= max_price:
-            continue
-
         lookback = frame.iloc[max(0, position - 29) : position + 1]
         signals = evaluate_intraday_strategies(
             lookback,
