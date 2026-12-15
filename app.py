@@ -92,6 +92,24 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
                 entry=float(f.Open.iloc[i+1])
                 res["Next open"]=entry
                 res["Session return %"]=round(100*(float(f.Close.iloc[indices[-1]])/entry-1),2)
+                stop=float(res["Stop reference"])
+                if entry>stop>0:
+                    target=entry+2*(entry-stop)
+                    exit_price=float(f.Close.iloc[indices[-1]])
+                    outcome="Session close"
+                    for j in range(i+1,indices[-1]+1):
+                        bar=f.iloc[j]
+                        if bar.Open<=stop:
+                            exit_price=float(bar.Open);outcome="Stop gap";break
+                        if bar.Open>=target:
+                            exit_price=target;outcome="Target";break
+                        if bar.Low<=stop:
+                            exit_price=stop;outcome="Stop";break
+                        if bar.High>=target:
+                            exit_price=target;outcome="Target";break
+                    res.update({"Stop loss":stop,"2R target":round(target,3),"Exit price":round(exit_price,3),"Outcome":outcome,"Net return %":round(100*(exit_price/entry-1)-0.2,3),"Net R":round((exit_price-entry-entry*.002)/(entry-stop),3)})
+                else:
+                    res["Outcome"]="Invalid entry risk"
             rows.append(res)
             if live and res["Status"]=="BUY" and credentials:
                 with db() as c:
@@ -222,7 +240,7 @@ elif page=="Dashboard":
         filtered=frame.copy()
         if search: filtered=filtered[filtered["Symbol"].str.contains(search,case=False,regex=False)]
         if status!="All": filtered=filtered[filtered["Status"]==status]
-        columns=["Symbol","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP"]
+        columns=["Symbol","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
         st.dataframe(filtered[[x for x in columns if x in filtered]],hide_index=True,use_container_width=True,column_config={"Price":st.column_config.NumberColumn(format="₹%.2f"),"Resistance":st.column_config.NumberColumn(format="₹%.2f"),"Volume":st.column_config.NumberColumn(format="%d")})
         st.download_button("Download watchlist CSV",filtered.to_csv(index=False),"watchlist.csv","text/csv")
     st.caption("Results reflect the latest saved scan, which may predate the current settings.")
@@ -244,6 +262,14 @@ else:
         a.metric("Confirmed BUY stocks",len(buys))
         b.metric("Forming stocks",forming["Symbol"].nunique() if not forming.empty else 0)
         c.metric("Total matched stocks",frame["Symbol"].nunique() if not frame.empty else 0)
+        if "Net return %" in buys:
+            trades=buys.dropna(subset=["Net return %"])
+            if not trades.empty:
+                a,b,c=st.columns(3)
+                a.metric("Simulated trades",len(trades))
+                b.metric("Net win rate",f"{100*(trades['Net return %']>0).mean():.1f}%")
+                c.metric("Average net R",f"{trades['Net R'].mean():.2f}")
+                st.caption("Simulation: next open entry, base-low stop, 2R target, session close fallback, 0.20% round-trip cost assumption. Stop first when both levels touch in one candle.")
         buy_tab,forming_tab=st.tabs(["Confirmed BUY signals","Forming patterns (not trades)"])
         with buy_tab:
             st.caption("All applicable confirmations passed at the completed signal candle. Entry uses next candle open when available.")
