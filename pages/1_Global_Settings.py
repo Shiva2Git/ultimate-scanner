@@ -16,7 +16,7 @@ settings = get_settings()
 
 page_header(
     "Global Settings",
-    "Configure the NSE stock universe, common filters and notifications for the daily scanner.",
+    "Configure the NSE stock universe, common price filters and notifications for the daily and intraday scanners.",
     "CONFIGURATION",
 )
 
@@ -29,7 +29,7 @@ with st.form("global_settings_form"):
         <div class="panel">
           <p><span class="eyebrow">REQUIRED OHLCV SOURCE</span></p>
           <h3 style="margin:8px 0 2px">Yahoo Finance</h3>
-          <p class="muted">Daily candles · NSE ticker suffix .NS · No alternate provider in this phase</p>
+          <p class="muted">Daily, 5m and 15m candles · NSE ticker suffix .NS · No alternate provider in this phase</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -50,7 +50,9 @@ with st.form("global_settings_form"):
         )
     with c2:
         timezone = st.selectbox("Market timezone", ["Asia/Kolkata"], index=0)
-        st.text_input("Scanner timeframe", value="1 Day (1D)", disabled=True)
+        st.text_input("Day Candle timeframe", value="1 Day (1D)", disabled=True)
+        st.text_input("Intraday timeframes", value="5m and 15m", disabled=True)
+        st.caption("Intraday EMA settings are fixed at 9 and 20. Session VWAP is calculated automatically.")
 
     st.divider()
     st.subheader("Common stock filters")
