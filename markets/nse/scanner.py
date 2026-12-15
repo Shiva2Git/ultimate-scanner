@@ -8,7 +8,7 @@ from typing import Callable
 import pandas as pd
 
 from markets.nse.data_provider import fetch_daily_ohlcv
-from markets.nse.pattern_detector import detect_daily_swing_pattern
+from markets.nse.pattern_detector import detect_three_candle_impulse_consolidation
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -92,9 +92,10 @@ def _scan_one_symbol(
     min_price: float,
     max_price: float,
     min_daily_volume: int,
-    history_days: int,
 ) -> tuple[dict[str, object] | None, str | None]:
-    start_date = selected_date - timedelta(days=history_days)
+    # A 45-calendar-day window comfortably contains three NSE trading sessions,
+    # including weeks with exchange holidays, without downloading years of data.
+    start_date = selected_date - timedelta(days=45)
     end_date = selected_date + timedelta(days=1)
 
     candles = fetch_daily_ohlcv(
@@ -110,34 +111,37 @@ def _scan_one_symbol(
     if candles.empty or candles.index[-1].date() != selected_date:
         return None, "no_selected_day_candle"
 
-    day = candles.iloc[-1]
-    close_price = float(day["Close"])
-    volume = int(float(day["Volume"]))
+    if len(candles) < 3:
+        return None, "insufficient_daily_candles"
+
+    last_three = candles.tail(3)
+    day_3 = last_three.iloc[-1]
+    close_price = float(day_3["Close"])
+    volume = int(float(day_3["Volume"]))
 
     if not min_price <= close_price <= max_price:
         return None, "price_filter"
     if volume < min_daily_volume:
         return None, "volume_filter"
 
-    pattern = detect_daily_swing_pattern(candles)
+    pattern = detect_three_candle_impulse_consolidation(last_three)
     if pattern is None:
         return None, "pattern_not_found"
 
     row = {
         "Symbol": symbol,
-        "Date": selected_date.isoformat(),
-        "Stage": pattern["pattern_stage"],
+        "Pattern": pattern["pattern_name"],
+        "Candle 1 Date": pattern["candle_1_date"],
+        "Candle 1 Gain %": pattern["candle_1_gain_pct"],
+        "Candle 1 Body %": pattern["candle_1_body_pct"],
+        "Candle 2 Date": pattern["candle_2_date"],
+        "Candle 2 Body %": pattern["candle_2_body_pct"],
+        "Candle 3 Date": pattern["candle_3_date"],
+        "Candle 3 Body %": pattern["candle_3_body_pct"],
         "Close": round(close_price, 2),
         "Volume": volume,
-        "Impulse %": pattern["impulse_gain_pct"],
-        "Higher Low %": pattern["higher_low_pct"],
-        "Higher High %": pattern["higher_high_pct"],
-        "Retracement %": pattern["retracement_pct"],
-        "Swing Low 1": pattern["swing_low_1"],
-        "Impulse High": pattern["impulse_high"],
-        "Higher Low": pattern["higher_low"],
-        "Higher High": pattern["higher_high"],
-        "Breakout Level": pattern["breakout_level"],
+        "Candle 1 High": pattern["candle_1_high"],
+        "Candle 1 Low": pattern["candle_1_low"],
         "_pattern": pattern,
     }
     return row, None
@@ -150,7 +154,6 @@ def scan_nse_universe(
     min_price: float,
     max_price: float,
     min_daily_volume: int,
-    history_days: int = 730,
     max_workers: int = 5,
     progress_callback: Callable[[int, int, str], None] | None = None,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
@@ -158,6 +161,7 @@ def scan_nse_universe(
     counts = {
         "no_data": 0,
         "no_selected_day_candle": 0,
+        "insufficient_daily_candles": 0,
         "price_filter": 0,
         "volume_filter": 0,
         "pattern_not_found": 0,
@@ -176,7 +180,6 @@ def scan_nse_universe(
                 min_price=min_price,
                 max_price=max_price,
                 min_daily_volume=min_daily_volume,
-                history_days=history_days,
             ): symbol
             for symbol in symbols
         }
@@ -200,8 +203,8 @@ def scan_nse_universe(
 
     matches.sort(
         key=lambda row: (
-            row["Stage"] != "Breakout Confirmed",
-            row["Stage"] != "Higher High + Higher Low",
+            -float(row["Candle 1 Gain %"]),
+            -float(row["Candle 1 Body %"]),
             row["Symbol"],
         )
     )
