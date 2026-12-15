@@ -9,7 +9,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from engine import IST, MINUTES, batches, detect, universe
 
-st.set_page_config(page_title="Ultimate Scanner",layout="wide")
+st.set_page_config(page_title="Ultimate Scanner",page_icon="📈",layout="wide")
+st.markdown("""
+<style>
+.block-container {max-width: 1500px; padding-top: 2rem;}
+[data-testid="stMetric"] {border: 1px solid rgba(128,140,160,.25); border-radius: 14px; padding: 16px; background: rgba(128,140,160,.045);}
+[data-testid="stMetricValue"] {font-size: 1.8rem;}
+[data-testid="stSidebar"] {border-right: 1px solid rgba(128,140,160,.2);}
+.scanner-hero {background: linear-gradient(115deg,#10243e,#123e46); color:#f3f8fc; border-radius:18px; padding:26px 30px; margin-bottom:20px;}
+.scanner-hero h1 {color:#fff; font-size:2rem; margin:0;}
+.scanner-hero p {color:#b9d6df; margin:8px 0 0;}
+</style>
+""",unsafe_allow_html=True)
 DEFAULT={"timeframe":"5m","min_price":0,"max_price":3000,"volume":20000,"enabled":False}
 def db():
     c=sqlite3.connect("scanner_v2.sqlite",timeout=30)
@@ -140,9 +151,11 @@ def scheduler(creds):
     t.start()
     return t
 scheduler(credentials())
-page=st.sidebar.radio("Page",["Dashboard","Global Settings","Historical Backtesting"])
+st.sidebar.title("Ultimate Scanner")
+st.sidebar.caption("NSE EQUITY • BULLISH PATTERNS")
+page=st.sidebar.radio("Navigation",["Dashboard","Global Settings","Historical Backtesting"])
 cfg=settings()
-st.title(page)
+if page!="Dashboard": st.title(page)
 if page=="Global Settings":
     with st.form("settings"):
         tf=st.selectbox("Timeframe",list(MINUTES),index=list(MINUTES).index(cfg["timeframe"]))
@@ -159,7 +172,14 @@ if page=="Global Settings":
         try: send(*credentials(),"Ultimate Scanner test");st.success("Sent")
         except Exception: st.error("Check Telegram secrets and connection")
 elif page=="Dashboard":
-    st.write("Active timeframe:",cfg["timeframe"],"| Scheduler:",cfg["enabled"])
+    st.markdown('<div class="scanner-hero"><small>NSE EQUITY / MARKET SCANNER</small><h1>Market overview</h1><p>Bullish continuation patterns · EMA 9 / 20 · Yahoo Finance</p></div>',unsafe_allow_html=True)
+    a,b,c,d=st.columns(4)
+    a.metric("NSE EQ universe",f"{len(universe()):,}")
+    b.metric("Active timeframe",cfg["timeframe"].upper())
+    c.metric("Scheduler","Enabled" if cfg["enabled"] else "Disabled")
+    d.metric("Telegram","Configured" if credentials() else "Not configured")
+    st.caption("Scheduler status indicates configuration, not guaranteed background availability.")
+    st.divider()
     if st.button("Scan now"):
         if lock().acquire(False):
             try:
@@ -169,7 +189,35 @@ elif page=="Dashboard":
             finally: lock().release()
         else: st.warning("Scan already running")
     with db() as c: r=c.execute("select value from results where id=1").fetchone()
-    st.dataframe(json.loads(r[0]) if r else [])
+    rows=json.loads(r[0]) if r else []
+    frame=pd.DataFrame(rows)
+    buys=sum(x.get("Status")=="BUY" for x in rows)
+    forming=sum(x.get("Status")=="FORMING" for x in rows)
+    a,b,c=st.columns(3)
+    a.metric("Latest scan matches",len(rows))
+    b.metric("BUY signals",buys)
+    c.metric("Forming patterns",forming)
+    st.subheader("Pattern intelligence")
+    if frame.empty:
+        st.info("No saved matches. Run a scan to populate the dashboard.")
+    else:
+        left,right=st.columns([2,1])
+        with left:
+            st.caption("Pattern distribution · latest saved scan")
+            st.bar_chart(frame["Pattern"].value_counts(),horizontal=True)
+        with right:
+            st.caption("Signal distribution")
+            st.bar_chart(frame["Status"].value_counts())
+        st.subheader("Stock watchlist")
+        search=st.text_input("Search stock",placeholder="e.g. TATA")
+        status=st.radio("Signal status",["All","BUY","FORMING"],horizontal=True)
+        filtered=frame.copy()
+        if search: filtered=filtered[filtered["Symbol"].str.contains(search,case=False,regex=False)]
+        if status!="All": filtered=filtered[filtered["Status"]==status]
+        columns=["Symbol","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars"]
+        st.dataframe(filtered[[x for x in columns if x in filtered]],hide_index=True,use_container_width=True,column_config={"Price":st.column_config.NumberColumn(format="₹%.2f"),"Resistance":st.column_config.NumberColumn(format="₹%.2f"),"Volume":st.column_config.NumberColumn(format="%d")})
+        st.download_button("Download watchlist CSV",filtered.to_csv(index=False),"watchlist.csv","text/csv")
+    st.caption("Results reflect the latest saved scan, which may predate the current settings.")
 else:
     day=st.date_input("Trading date",max_value=datetime.now(IST).date())
     st.write("Timeframe:",cfg["timeframe"])
