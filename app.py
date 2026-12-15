@@ -7,7 +7,7 @@ import requests
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from engine import IST, MINUTES, batches, detect, universe
+from engine import IST, MINUTES, batches, detect, universe, STRATEGIES
 
 st.set_page_config(page_title="Ultimate Scanner",page_icon="📈",layout="wide")
 st.markdown("""
@@ -21,7 +21,7 @@ st.markdown("""
 .scanner-hero p {color:#b9d6df; margin:8px 0 0;}
 </style>
 """,unsafe_allow_html=True)
-DEFAULT={"timeframe":"5m","min_price":0,"max_price":3000,"volume":20000,"enabled":False}
+DEFAULT={"strategy":"continuation","timeframe":"5m","min_price":0,"max_price":3000,"volume":20000,"enabled":False}
 def db():
     c=sqlite3.connect("scanner_v2.sqlite",timeout=30)
     c.execute("create table if not exists settings (id integer primary key, value text)")
@@ -88,6 +88,7 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
             res=detect(h,cfg)
             if not res: continue
             res["Symbol"]=symbol
+            res["Strategy"]=cfg["strategy"]
             if not live and res["Status"]=="BUY" and i+1<len(f) and f.index[i+1].date()==day:
                 entry=float(f.Open.iloc[i+1])
                 res["Next open"]=entry
@@ -111,7 +112,7 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
                 else:
                     res["Outcome"]="Invalid entry risk"
             rows.append(res)
-            if live and res["Status"]=="BUY" and credentials:
+            if live and res["Status"]=="BUY" and credentials and settings()==cfg:
                 with db() as c:
                     claimed=c.execute("insert or ignore into alerts values (?,?)",(str(day),symbol)).rowcount
                 if claimed:
@@ -162,7 +163,7 @@ def scheduler(creds):
                 if elapsed>=375: slot=375
                 if cfg["enabled"] and now.weekday()<5 and n<=elapsed<=390 and slot>0 and lock().acquire(False):
                     try:
-                        key=f"{now.date()}:{cfg['timeframe']}:{slot}"
+                        key=f"{now.date()}:{cfg['strategy']}:{cfg['timeframe']}:{slot}"
                         with db() as c: exists=c.execute("select 1 from runs where slot=?",(key,)).fetchone()
                         if not exists:
                             rows=scan(cfg,now.date(),True,creds)
@@ -182,28 +183,34 @@ page=st.sidebar.radio("Navigation",["Dashboard","Global Settings","Historical Ba
 cfg=settings()
 if page!="Dashboard": st.title(page)
 if page=="Global Settings":
-    st.caption("Trend confirmation: EMA 9 / 20 and session VWAP on intraday charts; daily uses EMA only.")
+    st.caption("Select one strategy. Liquidity Sweep uses pure price action on 5m or 15m only.")
     with st.form("settings"):
+        strategy=st.selectbox("Strategy",list(STRATEGIES),index=list(STRATEGIES).index(cfg["strategy"]),format_func=STRATEGIES.get)
         tf=st.selectbox("Timeframe",list(MINUTES),index=list(MINUTES).index(cfg["timeframe"]))
         lo=st.number_input("Minimum price",min_value=0,value=int(cfg["min_price"]))
         hi=st.number_input("Maximum price",min_value=1,value=int(cfg["max_price"]))
         vol=st.number_input("Minimum session volume",min_value=0,value=int(cfg["volume"]))
         enabled=st.checkbox("Enable scheduler",cfg["enabled"])
         if st.form_submit_button("Save"):
-            if hi<lo: st.error("Invalid price range")
+            if strategy=="sweep" and tf not in ("5m","15m"): st.error("Liquidity Sweep requires 5m or 15m")
+            elif hi<lo: st.error("Invalid price range")
             else:
-                with db() as c: c.execute("insert or replace into settings values (1,?)",(json.dumps(dict(timeframe=tf,min_price=lo,max_price=hi,volume=vol,enabled=enabled)),))
+                with db() as c:
+                    c.execute("insert or replace into settings values (1,?)",(json.dumps(dict(strategy=strategy,timeframe=tf,min_price=lo,max_price=hi,volume=vol,enabled=enabled)),))
+                    c.execute("delete from results")
                 st.success("Saved")
+                st.rerun()
     if st.button("Test Telegram"):
         try: send(*credentials(),"Ultimate Scanner test");st.success("Sent")
         except Exception: st.error("Check Telegram secrets and connection")
 elif page=="Dashboard":
-    st.markdown('<div class="scanner-hero"><small>NSE EQUITY / MARKET SCANNER</small><h1>Market overview</h1><p>Bullish continuation patterns · EMA 9 / 20 · Session VWAP (intraday) · Yahoo Finance</p></div>',unsafe_allow_html=True)
+    st.markdown('<div class="scanner-hero"><small>NSE EQUITY / MARKET SCANNER</small><h1>Market overview</h1><p>Selected bullish strategy · Yahoo Finance</p></div>',unsafe_allow_html=True)
     a,b,c,d=st.columns(4)
     a.metric("NSE EQ universe",f"{len(universe()):,}")
     b.metric("Active timeframe",cfg["timeframe"].upper())
     c.metric("Scheduler","Enabled" if cfg["enabled"] else "Disabled")
     d.metric("Telegram","Configured" if credentials() else "Not configured")
+    st.write("Active strategy:",STRATEGIES[cfg["strategy"]])
     st.caption("Scheduler status indicates configuration, not guaranteed background availability.")
     st.divider()
     if st.button("Scan now"):
@@ -215,7 +222,7 @@ elif page=="Dashboard":
             finally: lock().release()
         else: st.warning("Scan already running")
     with db() as c: r=c.execute("select value from results where id=1").fetchone()
-    rows=json.loads(r[0]) if r else []
+    rows=[x for x in json.loads(r[0]) if x.get("Strategy","continuation")==cfg["strategy"]] if r else []
     frame=pd.DataFrame(rows)
     buys=sum(x.get("Status")=="BUY" for x in rows)
     forming=sum(x.get("Status")=="FORMING" for x in rows)
@@ -240,14 +247,14 @@ elif page=="Dashboard":
         filtered=frame.copy()
         if search: filtered=filtered[filtered["Symbol"].str.contains(search,case=False,regex=False)]
         if status!="All": filtered=filtered[filtered["Status"]==status]
-        columns=["Symbol","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
+        columns=["Symbol","Strategy","Support","Sweep time","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
         st.dataframe(filtered[[x for x in columns if x in filtered]],hide_index=True,use_container_width=True,column_config={"Price":st.column_config.NumberColumn(format="₹%.2f"),"Resistance":st.column_config.NumberColumn(format="₹%.2f"),"Volume":st.column_config.NumberColumn(format="%d")})
         st.download_button("Download watchlist CSV",filtered.to_csv(index=False),"watchlist.csv","text/csv")
     st.caption("Results reflect the latest saved scan, which may predate the current settings.")
 else:
     day=st.date_input("Trading date",max_value=datetime.now(IST).date())
     st.write("Timeframe:",cfg["timeframe"])
-    st.caption("Combined AND strategy: chart pattern + EMA 9/20 + volume + bullish breakout" + (" + session VWAP" if cfg["timeframe"]!="1d" else " (daily: session VWAP not applicable)"))
+    st.write("Active strategy:",STRATEGIES[cfg["strategy"]])
     if st.button("Run backtest",type="primary"):
         with st.spinner("Scanning all NSE EQ stocks"):
             rows=scan(cfg,day,progress=progress_panel())
@@ -269,7 +276,7 @@ else:
                 a.metric("Simulated trades",len(trades))
                 b.metric("Net win rate",f"{100*(trades['Net return %']>0).mean():.1f}%")
                 c.metric("Average net R",f"{trades['Net R'].mean():.2f}")
-                st.caption("Simulation: next open entry, base-low stop, 2R target, session close fallback, 0.20% round-trip cost assumption. Stop first when both levels touch in one candle.")
+                st.caption("Simulation: next open entry, strategy-specific stop, 2R target, session close fallback, 0.20% round-trip cost assumption. Stop first when both levels touch in one candle.")
         buy_tab,forming_tab=st.tabs(["Confirmed BUY signals","Forming patterns (not trades)"])
         with buy_tab:
             st.caption("All applicable confirmations passed at the completed signal candle. Entry uses next candle open when available.")
