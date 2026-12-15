@@ -301,7 +301,7 @@ def save_intraday_scan_signals(
                     f"{row['Strategy Key']}_{row['Side']}",
                     str(row["Timeframe"]),
                     str(row["Strategy"]),
-                    selected_date,
+                    str(row.get("Date") or selected_date),
                     float(row["Entry"]),
                     now,
                 ),
