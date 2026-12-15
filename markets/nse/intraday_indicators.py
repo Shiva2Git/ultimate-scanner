@@ -32,6 +32,7 @@ def add_intraday_indicators(candles: pd.DataFrame) -> pd.DataFrame:
     price_volume = typical_price * frame["Volume"]
     cumulative_pv = price_volume.groupby(session).cumsum()
     cumulative_volume = frame["Volume"].groupby(session).cumsum()
+    frame["SESSION_VOLUME"] = cumulative_volume
     frame["VWAP"] = cumulative_pv.div(
         cumulative_volume.where(cumulative_volume > 0)
     )
