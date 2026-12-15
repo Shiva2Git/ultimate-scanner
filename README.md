@@ -14,21 +14,33 @@ The first phase supports NSE equities only. XAUUSD may be added later as a separ
 
 ## Daily market data
 
-Yahoo Finance is the required and only daily OHLCV source for this phase. NSE symbols are resolved using Yahoo Finance's .NS suffix. The daily data adapter is in markets/nse/data_provider.py.
+Yahoo Finance is the only daily OHLCV data source in this phase. NSE symbols use Yahoo Finance's .NS suffix.
+
+## Day Candle Scanner pattern
+
+The scanner tests the last three available daily trading sessions ending on the date selected in the date picker.
+
+- Candle 1: bullish; open-to-close gain between 3% and 5%; real body at least 60% of full high-low range; upper and lower wicks each at most 20%.
+- Candle 2: bearish; real body at most 40% of full range; each wick at most 50%.
+- Candle 3: same bearish small-body consolidation conditions as Candle 2.
+
+Price and volume filters are applied to Candle 3 using Global Settings. The scan does not require a breakout. It does not inspect candles after the selected scan date.
 
 ## Run locally
 
+```bash
 pip install -r requirements.txt
 streamlit run app.py
+```
 
 ## NSE symbol universe
 
-Place the NSE equity-universe CSV at the configured path (default: equity_l.csv). EQ-series filtering is enabled by default.
+The default file is `equity_l.csv` in the repository root. EQ-series filtering is enabled when the CSV includes a `SERIES` column. The scanner also supports uploading a CSV directly on its page.
 
 ## Chart references
 
-Upload chart screenshots and reference images to the charts/ folder in this repository. Use PNG, JPG, JPEG or WEBP. Tell me the filenames or ask me to inspect the charts folder, and I can retrieve and analyse the images.
+Upload reference screenshots to the `charts/` folder using PNG, JPG, JPEG or WEBP.
 
 ## Local storage
 
-Application settings, scan runs and signals use SQLite under data/ultimate_scanner.db.
+Application settings, scan runs and signals use SQLite under `data/ultimate_scanner.db`.
