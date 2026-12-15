@@ -40,13 +40,23 @@ def detect(f, settings):
     if intraday and not (pd.notna(x.get("VWAP")) and x.Close > x["VWAP"]): return None
     vol=f.loc[f.index.date==f.index[-1].date(),"Volume"].sum()
     if vol<settings["volume"]: return None
+    candle_range=x.High-x.Low
+    avg_volume=f.Volume.iloc[-21:-1].mean()
+    rvol=x.Volume/avg_volume if avg_volume>0 else 0
+    quality_ok=(candle_range>0 and x.Close>x.Open and
+        (x.Close-x.Open)>=.60*candle_range and
+        (x.High-x.Close)<=.20*candle_range and
+        rvol>=1.5 and pd.notna(x.ATR) and x.ATR>0 and
+        x.Close-x.EMA9<=1.5*x.ATR and x.EMA9>f.iloc[-4].EMA9)
     for confirmed in (True,False):
+        if confirmed and not quality_ok: continue
         end=len(f)-int(confirmed)
         for n in range(2,9):
             base=f.iloc[end-n:end]
             for k in range(1,11):
                 pole=f.iloc[end-n-k:end-n]
                 if len(pole)!=k: continue
+                if intraday and pole.index[0].date()!=x.name.date(): continue
                 gain=pole.Close.iloc[-1]-pole.Open.iloc[0]
                 atr=pole.ATR.iloc[0]
                 if not (gain>=1.5*atr and gain>0 and (pole.Close>pole.Open).mean()>=0.6): continue
@@ -60,7 +70,7 @@ def detect(f, settings):
                 rising=base.Low.iloc[-1]>base.Low.iloc[0]+.1*atr
                 narrowing=(base.High-base.Low).iloc[-1]<(base.High-base.Low).iloc[0]*.65
                 pattern="Ascending base" if rising else "Compression" if narrowing else "Staircase" if k>=5 else "Impulse flag"
-                return {"Pattern":pattern,"Status":"BUY" if confirmed else "FORMING","Price":round(float(x.Close),2),"Resistance":round(float(resistance),2),"Volume":int(vol),"Time":str(x.name),"Impulse bars":k,"Base bars":n,"EMA9":round(float(x.EMA9),3),"EMA20":round(float(x.EMA20),3),"VWAP":round(float(x["VWAP"]),3) if intraday else None}
+                return {"Pattern":pattern,"Status":"BUY" if confirmed else "FORMING","Price":round(float(x.Close),2),"Resistance":round(float(resistance),2),"Volume":int(vol),"Time":str(x.name),"Impulse bars":k,"Base bars":n,"EMA9":round(float(x.EMA9),3),"EMA20":round(float(x.EMA20),3),"VWAP":round(float(x["VWAP"]),3) if intraday else None,"Relative volume":round(float(rvol),2),"Stop reference":round(float(base.Low.min()),3),"Quality passed":bool(quality_ok)}
     return None
 
 def batches(day,tf):
