@@ -12,8 +12,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.getenv("SCANNER_DB_PATH", ROOT_DIR / "data" / "ultimate_scanner.db"))
 
 DEFAULT_SETTINGS = {
-    "primary_data_provider": "Angel One SmartAPI",
-    "fallback_data_provider": "Yahoo Finance",
+    "primary_data_provider": "Yahoo Finance",
     "watchlist_file": "equity_l.csv",
     "eq_series_only": "true",
     "min_price": "150",
@@ -93,6 +92,19 @@ def init_db() -> None:
                 (key, value, now),
             )
 
+        # Yahoo Finance is fixed as the daily OHLCV source in the NSE-first release.
+        connection.execute(
+            """
+            UPDATE app_settings
+            SET setting_value = ?, updated_at = ?
+            WHERE setting_key = 'primary_data_provider'
+            """,
+            ("Yahoo Finance", now),
+        )
+        connection.execute(
+            "DELETE FROM app_settings WHERE setting_key = 'fallback_data_provider'"
+        )
+
 
 def get_settings() -> dict[str, str]:
     init_db()
@@ -102,10 +114,12 @@ def get_settings() -> dict[str, str]:
         ).fetchall()
     settings = DEFAULT_SETTINGS.copy()
     settings.update({row["setting_key"]: row["setting_value"] for row in rows})
+    settings["primary_data_provider"] = "Yahoo Finance"
     return settings
 
 
 def save_settings(values: dict[str, object]) -> None:
+    values = {key: value for key, value in values.items() if key != "primary_data_provider"}
     now = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(timespec="seconds")
     with get_connection() as connection:
         for key, value in values.items():
