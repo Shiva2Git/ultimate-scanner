@@ -140,7 +140,8 @@ def detect_daily_swing_pattern(
     low_1, high_1, low_2 = candidates[-1]
 
     # A break below the higher-low pivot invalidates this setup.
-    if last_low < low_2.price or last_close < low_2.price:
+    lows_after_higher_low = frame["Low"].iloc[low_2.index + 1:]
+    if last_close < low_2.price or (not lows_after_higher_low.empty and float(lows_after_higher_low.min()) < low_2.price):
         return None
 
     higher_low_pct = (low_2.price - low_1.price) / low_1.price * 100
