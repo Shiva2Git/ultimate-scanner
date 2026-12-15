@@ -81,7 +81,11 @@ def _buy_signal(
         "Entry": round(_number(row, "Close"), 2),
         "EMA9": round(_number(row, "EMA9"), 3),
         "EMA20": round(_number(row, "EMA20"), 3),
-        "VWAP": round(_number(row, "VWAP"), 3),
+        "VWAP": (
+            None
+            if _is_daily_timeframe(timeframe)
+            else round(_number(row, "VWAP"), 3)
+        ),
         "Volume Ratio": round(_number(row, "REL_VOLUME"), 2),
         "Reason": reason,
     }
