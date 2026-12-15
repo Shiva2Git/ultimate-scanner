@@ -31,7 +31,7 @@ with timeframe_col:
     st.markdown(
         '<div class="panel"><div class="eyebrow">DATA SOURCE</div>'
         '<h3 style="margin:8px 0 2px">Yahoo Finance</h3>'
-        '<span class="muted">Daily + intraday · 1D / 5m / 15m</span></div>',
+        '<span class="muted">Daily + intraday · 1D / 1H / 15m / 5m</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -61,7 +61,7 @@ with right:
         <div class="panel">
           <p><span class="eyebrow">MARKET DATA PIPELINE</span></p>
           <h4>Yahoo Finance</h4>
-          <p class="muted">Daily, 5m and 15m NSE OHLCV data</p>
+          <p class="muted">Daily, 1H, 15m and 5m NSE OHLCV data</p>
           <hr style="border-color:rgba(148,163,184,.16)">
           <h4>SQLite</h4>
           <p class="muted">Local settings, scan runs and signal records</p>
