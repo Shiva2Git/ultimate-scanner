@@ -26,6 +26,11 @@ pages = {
             title="Day Candle Scanner",
             icon="🕯️",
         ),
+        st.Page(
+            "pages/3_Intraday_Scanner.py",
+            title="Intraday Strategy Scanner",
+            icon="⚡",
+        ),
     ],
     "Configuration": [
         st.Page(
