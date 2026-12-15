@@ -23,10 +23,17 @@ def to_yahoo_symbol(symbol: str) -> str:
     return f"{cleaned}.NS"
 
 
+def _empty_ohlcv_frame() -> pd.DataFrame:
+    return pd.DataFrame(
+        columns=OHLCV_COLUMNS,
+        index=pd.DatetimeIndex([], name="Date"),
+    )
+
+
 def _normalise_yahoo_columns(frame: pd.DataFrame) -> pd.DataFrame:
     """Flatten yfinance's single-ticker or MultiIndex column layouts."""
     if frame.empty:
-        return pd.DataFrame(columns=OHLCV_COLUMNS)
+        return _empty_ohlcv_frame()
 
     selected: dict[str, pd.Series] = {}
     for column in frame.columns:
@@ -69,6 +76,7 @@ def fetch_daily_ohlcv(
 
     Provide either a Yahoo Finance period (for example '1y') or a start/end
     date range. The returned index is a timezone-naive daily session date.
+    An empty frame means Yahoo returned no candles for this symbol/range.
     """
     ticker = to_yahoo_symbol(symbol)
 
@@ -91,10 +99,7 @@ def fetch_daily_ohlcv(
 
     raw = yf.download(**request)
     if raw is None or raw.empty:
-        raise ValueError(
-            f"Yahoo Finance returned no daily candles for {ticker}. "
-            "Check the symbol and requested date range."
-        )
+        return _empty_ohlcv_frame()
 
     candles = _normalise_yahoo_columns(raw)
     if candles.empty:
