@@ -307,6 +307,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
                 "Price-filter rejections": counts.get("price_rejections", 0),
                 "Signals without a same-session entry bar": counts.get("no_entry_bar", 0),
                 "Untradable position size": counts.get("untradable", 0),
+                "No candles in selected date range": counts.get("no_session_data", 0),
                 "Yahoo data errors": counts.get("data_error", 0),
                 "No Yahoo data": counts.get("no_data", 0),
             }
