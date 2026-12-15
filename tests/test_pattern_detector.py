@@ -4,7 +4,10 @@ import unittest
 
 import pandas as pd
 
-from markets.nse.pattern_detector import detect_three_candle_impulse_consolidation
+from markets.nse.pattern_detector import (
+    analyze_three_candle_impulse_consolidation,
+    detect_three_candle_impulse_consolidation,
+)
 
 
 def make_valid_pattern() -> pd.DataFrame:
@@ -29,6 +32,20 @@ class ThreeCandlePatternTests(unittest.TestCase):
         self.assertEqual(result["candle_1_gain_pct"], 4.0)
         self.assertEqual(result["candle_1_date"], "2026-12-11")
         self.assertEqual(result["candle_3_date"], "2026-12-15")
+
+    def test_reports_all_failed_conditions_for_impulse(self) -> None:
+        frame = make_valid_pattern()
+        frame.iloc[0, frame.columns.get_loc("Close")] = 102.9
+        pattern, failures = analyze_three_candle_impulse_consolidation(frame)
+        self.assertIsNone(pattern)
+        self.assertIn("Candle 1: gain below 3%", failures)
+
+    def test_reports_bearish_direction_failure_for_candle_two(self) -> None:
+        frame = make_valid_pattern()
+        frame.iloc[1, frame.columns.get_loc("Close")] = 104.1
+        pattern, failures = analyze_three_candle_impulse_consolidation(frame)
+        self.assertIsNone(pattern)
+        self.assertIn("Candle 2: not bearish", failures)
 
     def test_rejects_impulse_below_three_percent(self) -> None:
         frame = make_valid_pattern()
