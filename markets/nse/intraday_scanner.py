@@ -148,11 +148,11 @@ def _prepare_symbol_history(
     except Exception as exc:
         return pd.DataFrame(), f"indicator_error: {exc}"
 
-    prepared = prepared[prepared.index.date == selected_date]
-    if prepared.empty:
+    selected_bars = prepared[prepared.index.date == selected_date]
+    if selected_bars.empty:
         return pd.DataFrame(), "no_completed_bars"
 
-    latest = prepared.iloc[-1]
+    latest = selected_bars.iloc[-1]
     required = ["EMA9", "EMA20", "VWAP", "ATR14", "AVG_VOLUME20", "REL_VOLUME", "BODY_PCT"]
     if any(pd.isna(latest.get(column)) for column in required):
         return pd.DataFrame(), "indicators_not_ready"
