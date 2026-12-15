@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -23,7 +24,7 @@ init_db()
 apply_global_styles()
 settings = get_settings()
 
-today = date.today()
+today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
 latest_completed_date = today - timedelta(days=1)
 earliest_date = today - timedelta(days=49)
 default_end = latest_completed_date
