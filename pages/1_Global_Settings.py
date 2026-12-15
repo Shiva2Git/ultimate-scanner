@@ -73,12 +73,14 @@ with st.form("global_settings_form"):
         )
     with f3:
         min_daily_volume = st.number_input(
-            "Minimum daily volume",
+            "Minimum daily volume (shares)",
             min_value=0,
             value=int(float(settings.get("min_daily_volume", "20000"))),
             step=5000,
+            help="Used by the Day Candle Scanner and as the minimum cumulative traded volume in the selected session for the Intraday Strategy Scanner.",
         )
 
+    st.caption("The intraday scanner checks this threshold against the selected session's cumulative traded shares. Default: 20,000.")
     st.divider()
     st.subheader("Notifications")
     telegram_enabled = st.checkbox(
