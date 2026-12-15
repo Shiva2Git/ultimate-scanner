@@ -295,6 +295,7 @@ if st.session_state.get("intraday_date") == selected_date.isoformat():
                     "No selected session": counts.get("no_selected_session", 0),
                     "No completed candles": counts.get("no_completed_bars", 0),
                     "Indicators not ready": counts.get("indicators_not_ready", 0),
+                    "Indicator errors": counts.get("indicator_error", 0),
                     "Price filter rejected": counts.get("price_filter", 0),
                     "No strategy signal": counts.get("no_signal", 0),
                     "Data errors": counts.get("data_error", 0),
