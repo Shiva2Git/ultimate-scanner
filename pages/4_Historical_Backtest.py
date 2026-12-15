@@ -191,6 +191,12 @@ if not selected_symbols:
     st.caption("Select all NSE EQ stocks or choose a custom list to enable the backtest.")
 
 if run_backtest:
+    # Clear prior output first so a failed/new run cannot leave old strategy
+    # results visible under the newly selected strategy.
+    st.session_state.pop("historical_backtest_trades", None)
+    st.session_state.pop("historical_backtest_stats", None)
+    st.session_state.pop("historical_backtest_key", None)
+
     progress = st.progress(0, text="Preparing historical backtest...")
     progress_text = st.empty()
 
@@ -219,6 +225,10 @@ if run_backtest:
             progress_callback=update_progress,
             selected_strategy=selected_strategy,
         )
+        if stats.get("selected_strategy") != selected_strategy:
+            raise RuntimeError(
+                "Backtest engine returned results for a different strategy than the picker selection."
+            )
         st.session_state["historical_backtest_trades"] = trades
         st.session_state["historical_backtest_stats"] = stats
         st.session_state["historical_backtest_key"] = (
@@ -248,6 +258,10 @@ if st.session_state.get("historical_backtest_key") == result_key:
 
     st.divider()
     st.subheader(f"Backtest results · {strategy_labels[selected_strategy]}")
+    st.caption(
+        f"Every trade below was generated using: {strategy_labels[selected_strategy]}. "
+        "The Setup column shows which entry pattern triggered the trade."
+    )
 
     if not trade_frame.empty:
         trade_frame = trade_frame.sort_values(["Exit Time", "Symbol"]).reset_index(drop=True)
@@ -302,7 +316,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
 
         st.subheader("Trade log")
         visible_columns = [
-            "Symbol", "Date", "Timeframe", "Setup", "Signal Time",
+            "Symbol", "Date", "Timeframe", "Selected Strategy", "Setup", "Signal Time",
             "Entry Time", "Entry", "Exit Time", "Exit", "Quantity",
             "Session Volume at Signal", "Volume Ratio", "Gross P&L",
             "Charges", "Slippage", "Net P&L", "Net Return %",
