@@ -312,12 +312,14 @@ if st.session_state.get("intraday_result_key") == current_result_key:
         results = pd.DataFrame(
             [{column: row.get(column) for column in columns} for row in matches]
         )
+        if pattern_watchlist:
+            results = results.rename(columns={"Entry": "Last Close"})
         st.dataframe(
             results,
             use_container_width=True,
             hide_index=True,
             column_config={
-                "Entry": st.column_config.NumberColumn(format="₹%.2f"),
+                ("Last Close" if pattern_watchlist else "Entry"): st.column_config.NumberColumn(format="₹%.2f"),
                 "Breakout Level": st.column_config.NumberColumn(format="₹%.3f"),
                 "Impulse 38.2% Body Level": st.column_config.NumberColumn(format="₹%.3f"),
                 "Session Volume": st.column_config.NumberColumn(format="%d"),
