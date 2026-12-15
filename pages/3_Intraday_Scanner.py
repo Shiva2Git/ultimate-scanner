@@ -131,7 +131,12 @@ if not pattern_watchlist:
 with st.expander("Impulse & Consolidation pattern rules"):
     st.markdown(
         """
-        **Bullish impulse**
+        **Multi-candle flag (additional detection path)**
+        - 3–10 impulse candles, at least 60% bullish, net advance at least 2 ATR.
+        - 2–8 tight base candles, closes above the 38.2% retracement and EMA20.
+        - Breakout must close above both impulse and base highs.
+
+        **Original single-candle impulse (fallback)**
         - Bullish candle with real body at least 60% of its full high-low range.
         - Body at least 0.8 × ATR(14).
         - Impulse volume at least 1.2 × the previous 20 candles' average volume.
@@ -299,7 +304,9 @@ if st.session_state.get("intraday_result_key") == current_result_key:
             "Side",
             "Candle Time",
             "Entry",
+            "Impulse Bars",
             "Consolidation Bars",
+            "Consolidation Low",
             "Breakout Level",
             "Impulse 38.2% Body Level",
             "Session Volume",
