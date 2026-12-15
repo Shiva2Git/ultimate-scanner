@@ -254,8 +254,8 @@ def record_intraday_scan_run(
     matches_found: int,
     message: str = "",
 ) -> None:
-    if timeframe not in {"5m", "15m"}:
-        raise ValueError("Intraday timeframe must be 5m or 15m.")
+    if timeframe not in {"1D", "1h", "5m", "15m"}:
+        raise ValueError("Scanner timeframe must be 1D, 1h, 5m or 15m.")
     with get_connection() as connection:
         connection.execute(
             """
