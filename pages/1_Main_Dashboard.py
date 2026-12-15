@@ -8,7 +8,7 @@ last_scan = metrics["last_scan"]
 
 page_header(
     "Main Dashboard",
-    "Your NSE workspace for daily candle scanning, matched stocks and scanner health.",
+    "Your NSE workspace for daily and intraday strategies, matched stocks and scanner health.",
 )
 
 status_col, market_col, timeframe_col = st.columns([1.2, 1, 1])
@@ -17,7 +17,7 @@ with status_col:
     st.markdown(
         f'<div class="panel"><div class="eyebrow">SCANNER STATUS</div>'
         f'<h3 style="margin:8px 0 2px">{status}</h3>'
-        f'<span class="muted">NSE daily scanner</span></div>',
+        f'<span class="muted">NSE daily + intraday scanners</span></div>',
         unsafe_allow_html=True,
     )
 with market_col:
@@ -31,7 +31,7 @@ with timeframe_col:
     st.markdown(
         '<div class="panel"><div class="eyebrow">DATA SOURCE</div>'
         '<h3 style="margin:8px 0 2px">Yahoo Finance</h3>'
-        '<span class="muted">Daily OHLCV · 1D</span></div>',
+        '<span class="muted">Daily + intraday · 1D / 5m / 15m</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -59,9 +59,9 @@ with right:
     st.markdown(
         """
         <div class="panel">
-          <p><span class="eyebrow">DAILY DATA PIPELINE</span></p>
+          <p><span class="eyebrow">MARKET DATA PIPELINE</span></p>
           <h4>Yahoo Finance</h4>
-          <p class="muted">Only source for daily NSE OHLCV candles</p>
+          <p class="muted">Daily, 5m and 15m NSE OHLCV data</p>
           <hr style="border-color:rgba(148,163,184,.16)">
           <h4>SQLite</h4>
           <p class="muted">Local settings, scan runs and signal records</p>
