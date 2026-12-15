@@ -1,0 +1,64 @@
+import pandas as pd
+import yfinance as yf
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+MINUTES = {"5m":5,"15m":15,"1h":60,"1d":375}
+
+def universe():
+    f = pd.read_csv("equity_l.csv")
+    f.columns = f.columns.str.strip()
+    return sorted(set(f.loc[f["SERIES"].str.strip()=="EQ","SYMBOL"].str.strip()))
+
+def indicators(f):
+    f = f.copy()
+    for n in (9,20):
+        f[f"EMA{n}"] = f.Close.ewm(span=n,adjust=False,min_periods=n).mean()
+    f["ATR"] = pd.concat([f.High-f.Low,(f.High-f.Close.shift()).abs(),(f.Low-f.Close.shift()).abs()],axis=1).max(axis=1).rolling(14).mean()
+    return f
+
+def detect(f, settings):
+    if len(f)<30: return None
+    x=f.iloc[-1]
+    if not (settings["min_price"]<=x.Close<=settings["max_price"] and x.Close>x.EMA9>x.EMA20): return None
+    if f.iloc[-4].EMA20>=x.EMA20: return None
+    vol=f.loc[f.index.date==f.index[-1].date(),"Volume"].sum()
+    if vol<settings["volume"]: return None
+    for confirmed in (True,False):
+        end=len(f)-int(confirmed)
+        for n in range(2,9):
+            base=f.iloc[end-n:end]
+            for k in range(1,11):
+                pole=f.iloc[end-n-k:end-n]
+                if len(pole)!=k: continue
+                gain=pole.Close.iloc[-1]-pole.Open.iloc[0]
+                atr=pole.ATR.iloc[0]
+                if not (gain>=1.5*atr and gain>0 and (pole.Close>pole.Open).mean()>=0.6): continue
+                level=pole.Close.iloc[-1]-.382*gain
+                resistance=max(pole.High.max(),base.High.max())
+                if base.Close.min()<level or resistance-base.Low.min()>.55*gain: continue
+                if (base.Close<base.EMA20).any(): continue
+                if confirmed and not (x.Close>resistance and x.Close>x.Open): continue
+                if not confirmed and x.Close>=resistance: continue
+                rising=base.Low.iloc[-1]>base.Low.iloc[0]+.1*atr
+                narrowing=(base.High-base.Low).iloc[-1]<(base.High-base.Low).iloc[0]*.65
+                pattern="Ascending base" if rising else "Compression" if narrowing else "Staircase" if k>=5 else "Impulse flag"
+                return {"Pattern":pattern,"Status":"BUY" if confirmed else "FORMING","Price":round(float(x.Close),2),"Resistance":round(float(resistance),2),"Volume":int(vol),"Time":str(x.name),"Impulse bars":k,"Base bars":n}
+    return None
+
+def batches(day,tf):
+    symbols=universe()
+    for i in range(0,len(symbols),40):
+        names=symbols[i:i+40]
+        try:
+            raw=yf.download([s+".NS" for s in names],start=day-timedelta(days=90 if tf=="1d" else 30 if tf=="1h" else 10),end=day+timedelta(days=1),interval=tf,group_by="ticker",auto_adjust=False,threads=4,progress=False)
+            for s in names:
+                try:
+                    f=raw[s+".NS"].dropna(subset=["Open","High","Low","Close","Volume"]).copy()
+                    if f.index.tz is None: f.index=f.index.tz_localize(IST)
+                    else: f.index=f.index.tz_convert(IST)
+                    yield s,indicators(f.sort_index())
+                except (KeyError,ValueError): yield s,None
+        except Exception:
+            for s in names: yield s,None
