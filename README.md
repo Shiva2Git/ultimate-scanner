@@ -34,7 +34,7 @@ The NSE Pattern Scanner evaluates the bullish impulse-and-consolidation pattern 
 
 The default **Impulse Pattern Watchlist** has two result stages:
 
-- **FORMING**: a qualifying bullish impulse is followed by 1–5 tight consolidation candles. Every consolidation candle closes at or above the 38.2% retracement of the impulse candle's Open-to-Close body; a wick may dip below the level if the close holds above it. Consolidation highs remain below the impulse high. These rows are watchlist candidates, not BUY entries.
+- **FORMING**: a qualifying bullish impulse is followed by 1–5 tight consolidation candles. Every consolidation candle closes at or above the 38.2% retracement of the impulse candle's Open-to-Close body; a wick may dip below the level if the close holds above it. Consolidation highs remain at or below the impulse high; a retest is allowed, but a move above the impulse high is not part of the base. These rows are watchlist candidates, not BUY entries.
 - **BREAKOUT**: the latest completed candle closes above the consolidation high and passes the bullish candle, EMA and relative-volume checks.
 
 Impulse requirements: bullish candle, body at least 60% of its full high-low range, body at least 0.8 × ATR(14), and volume at least 1.2 × the previous 20 candles' average. Each consolidation candle has body at most 50% of its range and range at most 75% of the impulse range.
