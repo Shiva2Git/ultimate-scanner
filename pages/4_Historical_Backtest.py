@@ -1,0 +1,316 @@
+from __future__ import annotations
+
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from markets.nse.intraday_backtester import run_intraday_backtest
+from markets.nse.intraday_scanner import load_intraday_universe
+from utils.database import get_settings, init_db
+from utils.ui import apply_global_styles, page_header
+
+MAX_BACKTEST_SYMBOLS = 100
+TIMEFRAMES = ["5m", "15m"]
+
+init_db()
+apply_global_styles()
+settings = get_settings()
+
+today = date.today()
+latest_completed_date = today - timedelta(days=1)
+earliest_date = today - timedelta(days=49)
+default_end = latest_completed_date
+default_start = max(earliest_date, default_end - timedelta(days=13))
+
+page_header(
+    "Intraday Historical Backtest",
+    "Test the combined VWAP Pullback Continuation OR Impulse & Consolidation Breakout BUY strategy on historical NSE intraday candles.",
+    "HISTORICAL BACKTEST",
+)
+
+st.info(
+    "Yahoo Finance intraday history is limited. This page supports recent history only and uses a 10-calendar-day indicator warm-up before your selected start date."
+)
+
+with st.expander("Backtest execution assumptions", expanded=True):
+    st.markdown(
+        """
+        - **Signal:** the combined strategy is evaluated only after a 5m/15m candle has closed.
+        - **Entry:** next candle OPEN. This avoids assuming an entry at the already-closed signal candle.
+        - **Exit:** last available candle CLOSE of the same trading session. No overnight positions are held.
+        - **Frequency:** maximum one completed trade per symbol per trading session.
+        - **Volume gate:** cumulative session volume must already be at least the Global Settings threshold (default 20,000 shares) at the signal candle.
+        - **Position size:** whole shares sized from the selected rupee capital per trade.
+        - **Costs:** estimated round-trip charges and per-side slippage are editable. They are assumptions, not a broker contract-note calculation.
+        - **No stop-loss or target** is added because neither is part of the current combined scanner rules.
+        """
+    )
+
+try:
+    symbols, universe_warning = load_intraday_universe(
+        settings.get("watchlist_file", "equity_l.csv"),
+        eq_series_only=settings.get("eq_series_only", "true").lower() == "true",
+    )
+except Exception as exc:
+    symbols = []
+    universe_warning = str(exc)
+
+if universe_warning:
+    st.warning(universe_warning)
+
+date_col, timeframe_col = st.columns([1.5, 1])
+with date_col:
+    selected_range = st.date_input(
+        "Historical date range",
+        value=(default_start, default_end),
+        min_value=earliest_date,
+        max_value=latest_completed_date,
+        help="Select completed sessions only. The maximum lookback leaves room for EMA, ATR and relative-volume warm-up data.",
+    )
+with timeframe_col:
+    timeframe = st.selectbox("Chart timeframe", options=TIMEFRAMES, index=0)
+
+if isinstance(selected_range, (tuple, list)) and len(selected_range) == 2:
+    start_date, end_date = selected_range
+else:
+    start_date = selected_range
+    end_date = selected_range
+
+symbol_col, capital_col = st.columns([2, 1])
+with symbol_col:
+    selected_symbols = st.multiselect(
+        "NSE EQ stocks to test",
+        options=symbols,
+        default=[],
+        help=f"Choose up to {MAX_BACKTEST_SYMBOLS} symbols. Use the search field to find stocks in the equity universe.",
+    )
+with capital_col:
+    capital_per_trade = st.number_input(
+        "Capital per trade (₹)",
+        min_value=1000.0,
+        max_value=10000000.0,
+        value=20000.0,
+        step=5000.0,
+    )
+
+cost_col1, cost_col2, cost_col3 = st.columns(3)
+with cost_col1:
+    minimum_session_volume = int(float(settings.get("min_daily_volume", "20000")))
+    st.metric("Minimum session volume", f"{minimum_session_volume:,}")
+with cost_col2:
+    charges_bps = st.number_input(
+        "Estimated charges (bps, round trip)",
+        min_value=0.0,
+        max_value=100.0,
+        value=6.0,
+        step=0.5,
+        help="Applied to entry plus exit turnover. Adjust to your actual broker charges.",
+    )
+with cost_col3:
+    slippage_bps = st.number_input(
+        "Slippage (bps per side)",
+        min_value=0.0,
+        max_value=100.0,
+        value=5.0,
+        step=0.5,
+        help="Applied adversely to both entry and exit turnover.",
+    )
+
+min_price = float(settings.get("min_price", "150"))
+max_price = float(settings.get("max_price", "3000"))
+st.caption(
+    f"Global price filter: ₹{min_price:,.2f}–₹{max_price:,.2f} · "
+    f"Minimum session volume: {minimum_session_volume:,} shares · "
+    "Same rules as the live Intraday Strategy Scanner."
+)
+
+date_valid = (
+    isinstance(start_date, date)
+    and isinstance(end_date, date)
+    and start_date <= end_date
+    and start_date >= earliest_date
+    and end_date <= latest_completed_date
+)
+symbol_valid = 0 < len(selected_symbols) <= MAX_BACKTEST_SYMBOLS
+
+run_backtest = st.button(
+    "Run historical backtest",
+    type="primary",
+    use_container_width=True,
+    disabled=not (date_valid and symbol_valid),
+)
+
+if len(selected_symbols) > MAX_BACKTEST_SYMBOLS:
+    st.error(f"Select no more than {MAX_BACKTEST_SYMBOLS} symbols per run.")
+elif not selected_symbols:
+    st.caption("Select at least one EQ symbol to enable the backtest.")
+
+if run_backtest:
+    progress = st.progress(0, text="Preparing historical backtest...")
+    progress_text = st.empty()
+
+    def update_progress(completed: int, total: int, item: str) -> None:
+        progress.progress(
+            completed / total if total else 1.0,
+            text=f"Processed {completed:,} / {total:,} symbols",
+        )
+        if item.startswith("Downloading "):
+            progress_text.caption(item)
+        else:
+            progress_text.caption(f"Processed {item}")
+
+    try:
+        trades, stats = run_intraday_backtest(
+            selected_symbols,
+            start_date,
+            end_date,
+            timeframe=timeframe,
+            minimum_session_volume=minimum_session_volume,
+            min_price=min_price,
+            max_price=max_price,
+            capital_per_trade=capital_per_trade,
+            charges_bps_round_trip=charges_bps,
+            slippage_bps_per_side=slippage_bps,
+            progress_callback=update_progress,
+        )
+        st.session_state["historical_backtest_trades"] = trades
+        st.session_state["historical_backtest_stats"] = stats
+        st.session_state["historical_backtest_key"] = (
+            start_date.isoformat(),
+            end_date.isoformat(),
+            timeframe,
+            tuple(selected_symbols),
+        )
+        progress.progress(1.0, text="Backtest completed")
+        progress_text.success(
+            f"Completed {stats['symbols_processed']:,} symbols · {len(trades):,} trades."
+        )
+    except Exception as exc:
+        progress.empty()
+        progress_text.error(f"Historical backtest failed: {exc}")
+
+result_key = (
+    start_date.isoformat() if isinstance(start_date, date) else "",
+    end_date.isoformat() if isinstance(end_date, date) else "",
+    timeframe,
+    tuple(selected_symbols),
+)
+if st.session_state.get("historical_backtest_key") == result_key:
+    trades = st.session_state.get("historical_backtest_trades", [])
+    stats = st.session_state.get("historical_backtest_stats", {})
+    trade_frame = pd.DataFrame(trades)
+
+    st.divider()
+    st.subheader("Backtest results")
+
+    if not trade_frame.empty:
+        trade_frame = trade_frame.sort_values(["Exit Time", "Symbol"]).reset_index(drop=True)
+        gross_pnl = float(trade_frame["Gross P&L"].sum())
+        charges_total = float(trade_frame["Charges"].sum())
+        slippage_total = float(trade_frame["Slippage"].sum())
+        net_pnl = float(trade_frame["Net P&L"].sum())
+        wins = int((trade_frame["Net P&L"] > 0).sum())
+        losses = int((trade_frame["Net P&L"] < 0).sum())
+        win_rate = wins / len(trade_frame) * 100.0
+        deployed_capital = float(
+            (trade_frame["Entry"] * trade_frame["Quantity"]).sum()
+        )
+        net_return = net_pnl / deployed_capital * 100.0 if deployed_capital else 0.0
+        positive_net = float(trade_frame.loc[trade_frame["Net P&L"] > 0, "Net P&L"].sum())
+        negative_net = abs(float(trade_frame.loc[trade_frame["Net P&L"] < 0, "Net P&L"].sum()))
+        profit_factor = positive_net / negative_net if negative_net else None
+
+        equity = trade_frame["Net P&L"].cumsum()
+        drawdown = equity - equity.cummax()
+        max_drawdown = float(drawdown.min()) if len(drawdown) else 0.0
+
+        metrics = st.columns(4)
+        metrics[0].metric("Trades", f"{len(trade_frame):,}")
+        metrics[1].metric("Win rate", f"{win_rate:.1f}%")
+        metrics[2].metric("Net P&L", f"₹{net_pnl:,.2f}")
+        metrics[3].metric("Net return on deployed capital", f"{net_return:.2f}%")
+
+        metrics2 = st.columns(4)
+        metrics2[0].metric("Gross P&L", f"₹{gross_pnl:,.2f}")
+        metrics2[1].metric("Charges", f"₹{charges_total:,.2f}")
+        metrics2[2].metric("Slippage", f"₹{slippage_total:,.2f}")
+        metrics2[3].metric(
+            "Profit factor",
+            f"{profit_factor:.2f}" if profit_factor is not None else "—",
+        )
+
+        st.caption(
+            f"Winners: {wins:,} · Losers: {losses:,} · "
+            f"Maximum trade-sequence drawdown: ₹{max_drawdown:,.2f} · "
+            f"Capital deployed across trades: ₹{deployed_capital:,.2f}"
+        )
+
+        chart_frame = pd.DataFrame(
+            {
+                "Trade": [f"Trade {index + 1}" for index in range(len(trade_frame))],
+                "Cumulative net P&L (₹)": trade_frame["Net P&L"].cumsum().values,
+            }
+        ).set_index("Trade")
+        st.subheader("Cumulative net P&L")
+        st.line_chart(chart_frame, use_container_width=True)
+
+        st.subheader("Trade log")
+        visible_columns = [
+            "Symbol", "Date", "Timeframe", "Setup", "Signal Time",
+            "Entry Time", "Entry", "Exit Time", "Exit", "Quantity",
+            "Session Volume at Signal", "Volume Ratio", "Gross P&L",
+            "Charges", "Slippage", "Net P&L", "Net Return %",
+        ]
+        st.dataframe(
+            trade_frame[visible_columns],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Entry": st.column_config.NumberColumn(format="₹%.2f"),
+                "Exit": st.column_config.NumberColumn(format="₹%.2f"),
+                "Signal Close": st.column_config.NumberColumn(format="₹%.2f"),
+                "Gross P&L": st.column_config.NumberColumn(format="₹%.2f"),
+                "Charges": st.column_config.NumberColumn(format="₹%.2f"),
+                "Slippage": st.column_config.NumberColumn(format="₹%.2f"),
+                "Net P&L": st.column_config.NumberColumn(format="₹%.2f"),
+                "Net Return %": st.column_config.NumberColumn(format="%.3f%%"),
+                "Session Volume at Signal": st.column_config.NumberColumn(format="%d"),
+            },
+        )
+        st.download_button(
+            "Download trade log CSV",
+            data=trade_frame.to_csv(index=False).encode("utf-8"),
+            file_name=f"combined_intraday_backtest_{start_date}_{end_date}_{timeframe}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+    else:
+        st.warning("No trades were generated for this selection. Review the diagnostics before changing the strategy.")
+
+    counts = stats.get("counts", {})
+    with st.expander("Backtest diagnostics", expanded=True):
+        st.write(
+            {
+                "Symbols selected": stats.get("symbols_total", 0),
+                "Symbols processed": stats.get("symbols_processed", 0),
+                "Signals detected": counts.get("signals_detected", 0),
+                "Trades executed": stats.get("trades", 0),
+                "Sessions below 20k/configured volume": counts.get("low_volume_sessions", 0),
+                "Price-filter rejections": counts.get("price_rejections", 0),
+                "Signals without a same-session entry bar": counts.get("no_entry_bar", 0),
+                "Untradable position size": counts.get("untradable", 0),
+                "Yahoo data errors": counts.get("data_error", 0),
+                "No Yahoo data": counts.get("no_data", 0),
+            }
+        )
+        for error in stats.get("errors", []):
+            st.text(error)
+elif st.session_state.get("historical_backtest_trades") is None:
+    st.info("Choose the date range, timeframe and EQ symbols, then run the backtest.")
