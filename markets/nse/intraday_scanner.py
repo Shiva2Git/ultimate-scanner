@@ -147,6 +147,7 @@ def scan_intraday_universe(
     enabled_strategies: list[str],
     min_price: float = 0.0,
     max_price: float = float("inf"),
+    min_daily_volume: int = 20000,
     batch_size: int = 50,
     download_threads: int = 4,
     progress_callback: Callable[[int, int, str], None] | None = None,
@@ -156,13 +157,17 @@ def scan_intraday_universe(
         raise ValueError("Timeframe must be 5m or 15m.")
     if batch_size < 1:
         raise ValueError("Batch size must be at least 1.")
+    if min_daily_volume < 0:
+        raise ValueError("Minimum daily volume cannot be negative.")
 
+    min_daily_volume = int(min_daily_volume)
     matches: list[dict[str, object]] = []
     counts = {
         "no_data": 0,
         "no_selected_session": 0,
         "no_completed_bars": 0,
         "indicators_not_ready": 0,
+        "volume_filter": 0,
         "price_filter": 0,
         "no_signal": 0,
         "data_error": 0,
@@ -220,8 +225,12 @@ def scan_intraday_universe(
                     if reason == "indicator_error" and len(errors) < 8:
                         errors.append(f"{symbol}: {failure}")
                 else:
-                    last_close = float(prepared.iloc[-1]["Close"])
-                    if not min_price <= last_close <= max_price:
+                    latest = prepared.iloc[-1]
+                    last_close = float(latest["Close"])
+                    session_volume = int(float(latest["SESSION_VOLUME"]))
+                    if session_volume < min_daily_volume:
+                        counts["volume_filter"] += 1
+                    elif not min_price <= last_close <= max_price:
                         counts["price_filter"] += 1
                     else:
                         signals = evaluate_intraday_strategies(
@@ -235,6 +244,7 @@ def scan_intraday_universe(
                             row = {
                                 "Symbol": symbol,
                                 "Date": selected_date.isoformat(),
+                                "Session Volume": session_volume,
                                 **signal,
                             }
                             matches.append(row)
@@ -258,6 +268,7 @@ def scan_intraday_universe(
         "counts": counts,
         "errors": errors,
         "timeframe": timeframe,
+        "minimum_daily_volume": min_daily_volume,
         "download_mode": "Yahoo Finance intraday batch",
         "batch_size": batch_size,
         "download_threads": download_threads,
