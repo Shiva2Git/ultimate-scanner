@@ -225,10 +225,30 @@ elif page=="Dashboard":
 else:
     day=st.date_input("Trading date",max_value=datetime.now(IST).date())
     st.write("Timeframe:",cfg["timeframe"])
-    st.caption("Uses the same EMA and intraday VWAP filters as the live scanner.")
-    if st.button("Run backtest"):
+    st.caption("Combined AND strategy: chart pattern + EMA 9/20 + volume + bullish breakout" + (" + session VWAP" if cfg["timeframe"]!="1d" else " (daily: session VWAP not applicable)"))
+    if st.button("Run backtest",type="primary"):
         with st.spinner("Scanning all NSE EQ stocks"):
-            st.session_state["backtest"]=scan(cfg,day,progress=progress_panel())
-    rows=st.session_state.get("backtest",[])
-    st.dataframe(rows)
-    st.download_button("CSV",pd.DataFrame(rows).to_csv(index=False),"backtest.csv")
+            rows=scan(cfg,day,progress=progress_panel())
+            st.session_state["backtest"]={"date":str(day),"settings":dict(cfg),"rows":rows}
+    saved=st.session_state.get("backtest")
+    if isinstance(saved,dict) and saved.get("date")==str(day) and saved.get("settings")==cfg:
+        rows=saved["rows"]
+        frame=pd.DataFrame(rows)
+        buys=frame[frame["Status"]=="BUY"].copy() if not frame.empty else frame.copy()
+        forming=frame[frame["Status"]=="FORMING"].copy() if not frame.empty else frame.copy()
+        a,b,c=st.columns(3)
+        a.metric("Confirmed BUY stocks",len(buys))
+        b.metric("Forming stocks",forming["Symbol"].nunique() if not forming.empty else 0)
+        c.metric("Total matched stocks",frame["Symbol"].nunique() if not frame.empty else 0)
+        buy_tab,forming_tab=st.tabs(["Confirmed BUY signals","Forming patterns (not trades)"])
+        with buy_tab:
+            st.caption("All applicable confirmations passed at the completed signal candle. Entry uses next candle open when available.")
+            if buys.empty: st.info("No confirmed BUY signals for this date and settings.")
+            else: st.dataframe(buys,hide_index=True,use_container_width=True)
+            st.download_button("Download confirmed BUY CSV",buys.to_csv(index=False),"backtest_buy.csv","text/csv")
+        with forming_tab:
+            st.caption("Historical forming observations; these are not confirmed trades and may later become BUY signals.")
+            st.dataframe(forming,hide_index=True,use_container_width=True)
+            st.download_button("Download forming CSV",forming.to_csv(index=False),"backtest_forming.csv","text/csv")
+    else:
+        st.info("Run backtest for the selected date and current settings.")
