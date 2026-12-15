@@ -31,6 +31,11 @@ pages = {
             title="Intraday Strategy Scanner",
             icon="⚡",
         ),
+        st.Page(
+            "pages/4_Historical_Backtest.py",
+            title="Intraday Historical Backtest",
+            icon="🧪",
+        ),
     ],
     "Configuration": [
         st.Page(
