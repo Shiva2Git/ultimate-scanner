@@ -28,22 +28,28 @@ The scanner tests the last three available daily trading sessions ending on the 
 
 Price and volume filters are applied to Candle 3 using Global Settings. The scan does not require a breakout. It does not inspect candles after the selected scan date.
 
-## Intraday Strategy Scanner
+## NSE Pattern Scanner
 
-The intraday scanner evaluates NSE EQ symbols on 5-minute and 15-minute candles. One combined BUY-only strategy contains two alternative entry paths: VWAP Pullback Continuation OR Impulse and Consolidation Breakout. Either setup can generate a signal; both do not need to trigger together.
+The NSE Pattern Scanner evaluates the bullish impulse-and-consolidation pattern on 1D, 1H, 15m and 5m candles. It uses the NSE EQ universe from `equity_l.csv`.
 
-- Indicators: EMA 9, EMA 20, session VWAP, ATR(14), and relative volume against the previous 20 bars.
-- VWAP Pullback Continuation (BUY only): EMA 9 > EMA 20 with rising EMA 20; the prior candle must test the VWAP zone within -0.50 to +0.20 ATR; the latest candle must close above the pullback candle's high, EMA 9 and VWAP. Confirmation volume must be at least 1.0 × the previous 20-bar average.
-- Impulse and Consolidation Breakout: impulse body at least 60% of its range and 0.8 × ATR(14), with volume at least 1.2 × the previous 20-bar average; followed by 1–5 same-session consolidation candles with body at most 50% and range at most 75% of the impulse range. Every consolidation candle must close at or above the 38.2% retracement of the bullish impulse candle's Open-to-Close body (a wick may dip below if its close holds above); consolidation highs must remain below the impulse high. The breakout candle body must be at least 50% and its completed close must exceed the consolidation high, EMA 9 and VWAP, with volume at least 1.2 × the previous 20-bar average.
-- Both entry paths are BUY-only. Consolidation candles may be bullish or bearish; bearish trend and breakout setups are ignored. If both paths trigger on the same candle, the scanner emits one combined result.
-- Only completed candles are used. EMA calculations continue across sessions; VWAP and cumulative session volume reset each session.
-- Common price limits and the minimum daily-volume threshold come from Global Settings. The intraday scanner requires at least the configured cumulative traded volume in the selected session (default 20,000 shares), in addition to the existing relative-volume confirmations for each setup.
+The default **Impulse Pattern Watchlist** has two result stages:
 
-Yahoo Finance intraday data is limited to the most recent 60 days. This provider is used for recent intraday scans and is not a long-history tick-data archive.
+- **FORMING**: a qualifying bullish impulse is followed by 1–5 tight consolidation candles. Every consolidation candle closes at or above the 38.2% retracement of the impulse candle's Open-to-Close body; a wick may dip below the level if the close holds above it. Consolidation highs remain below the impulse high. These rows are watchlist candidates, not BUY entries.
+- **BREAKOUT**: the latest completed candle closes above the consolidation high and passes the bullish candle, EMA and relative-volume checks.
+
+Impulse requirements: bullish candle, body at least 60% of its full high-low range, body at least 0.8 × ATR(14), and volume at least 1.2 × the previous 20 candles' average. Each consolidation candle has body at most 50% of its range and range at most 75% of the impulse range.
+
+Trend filter: EMA 9 > EMA 20 and latest close > EMA 9. On 5m, 15m and 1H, latest price must also be above session VWAP. On 1D, VWAP is not used because a daily candle does not provide a meaningful session VWAP. The daily detector compares the impulse, base and breakout across successive daily candles; intraday patterns must form within the same trading session.
+
+The configured Global Settings volume minimum applies to the completed daily candle's volume on 1D and to cumulative session volume on 1H/15m/5m. Only completed candles are evaluated; an unfinished current daily or intraday candle is excluded. Each selected timeframe is scanned independently.
+
+The scanner also retains **Combined BUY Signals** mode, which preserves VWAP Pullback Continuation OR Impulse & Consolidation Breakout. The VWAP pullback setup is intraday-only; on 1D, the combined option evaluates the impulse-breakout path only.
+
+Yahoo Finance daily OHLCV is used for 1D. Yahoo Finance intraday OHLCV is used for 1H, 15m and 5m. The scanner fetches additional warm-up history for EMA, ATR and relative-volume calculations. Full-universe scans may be affected by Yahoo rate limits and Streamlit Cloud resource limits.
 
 ## Intraday Historical Backtest
 
-The historical backtest uses the same combined BUY strategy detector as the live Intraday Strategy Scanner. It supports selected NSE EQ symbols on 5m or 15m candles over Yahoo Finance's recent intraday history window.
+The historical backtest uses the BUY strategy detector for selected NSE EQ symbols on 5m or 15m candles. The separate NSE Pattern Scanner supports 1D, 1H, 15m and 5m watchlist scanning.
 
 - Signal is evaluated at the completed candle close; simulated entry is the next candle OPEN.
 - Exit is the last available candle CLOSE in the same session. Positions do not carry overnight.
