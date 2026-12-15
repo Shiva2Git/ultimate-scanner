@@ -28,6 +28,9 @@ apply_global_styles()
 settings = get_settings()
 today = datetime.now(INDIA_TZ).date()
 now_local = datetime.now(INDIA_TZ)
+default_scan_date = today if now_local.time() >= time(15, 45) else today - timedelta(days=1)
+while default_scan_date.weekday() >= 5:
+    default_scan_date -= timedelta(days=1)
 
 page_header(
     "Day Candle Scanner",
@@ -56,7 +59,7 @@ date_col, file_col = st.columns([1, 1.4])
 with date_col:
     selected_date = st.date_input(
         "Scan date",
-        value=today,
+        value=default_scan_date,
         max_value=today,
         help="The scanner uses only candles dated on or before this selected NSE session. The selected date itself must have a daily candle.",
     )
