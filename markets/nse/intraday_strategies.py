@@ -72,6 +72,8 @@ def detect_vwap_pullback_continuation(
     current = frame.iloc[-1]
     pullback = frame.iloc[-2]
     slope_reference = frame.iloc[-4]
+    if pd.Timestamp(current.name).date() != pd.Timestamp(pullback.name).date():
+        return None
 
     atr = _number(pullback, "ATR14")
     pullback_vwap = _number(pullback, "VWAP")
@@ -212,6 +214,12 @@ def detect_impulse_consolidation_breakout(
             impulse_position + 1 : len(frame) - 1
         ]
         if len(consolidation) != consolidation_count:
+            continue
+
+        selected_session = pd.Timestamp(current.name).date()
+        if pd.Timestamp(impulse.name).date() != selected_session:
+            continue
+        if any(pd.Timestamp(value).date() != selected_session for value in consolidation.index):
             continue
 
         impulse_range = _number(impulse, "RANGE")
