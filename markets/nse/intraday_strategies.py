@@ -180,6 +180,49 @@ def _valid_bullish_impulse(
     return _number(candle, "Close") > _number(candle, "Open")
 
 
+def _multi_flag(frame, timeframe, breakout):
+    if len(frame) < 26 or not _bullish_trend_ok(frame.iloc[-1], timeframe=timeframe):
+        return None
+    current = frame.iloc[-1]
+    end = len(frame) - int(breakout)
+    for n in range(2, 9):
+        base = frame.iloc[end-n:end]
+        for k in range(3, 11):
+            start = end-n-k
+            if start < 20:
+                continue
+            pole = frame.iloc[start:end-n]
+            if timeframe in {"5m", "15m"} and any(t.date() != current.name.date() for t in frame.index[start:]):
+                continue
+            o, c = float(pole.Open.iloc[0]), float(pole.Close.iloc[-1])
+            gain, atr = c-o, float(pole.ATR14.iloc[0])
+            high = float(pole.High.max())
+            if not (atr > 0 and gain >= 2*atr and c >= high-0.2*gain):
+                continue
+            if (pole.Close > pole.Open).mean() < 0.6 or not (pole.REL_VOLUME >= 1.2).any():
+                continue
+            level = c-0.382*gain
+            resistance = max(high, float(base.High.max()))
+            low = float(base.Low.min())
+            if base.Close.min() < level or base.High.max() > high+0.1*atr:
+                continue
+            if resistance-low > 0.5*gain or base.RANGE.median() > 0.8*pole.RANGE.median():
+                continue
+            if (base.Close < base.EMA20).any():
+                continue
+            if breakout and not (current.Close > resistance and current.Close > current.Open and current.BODY_PCT >= 50 and _volume_ratio_ok(current, 1.2)):
+                continue
+            result = _buy_signal(strategy=BREAKOUT_STRATEGY, row=current, timeframe=timeframe,
+                reason="Multi-candle bullish advance and tight high-level base.",
+                extra={"Impulse Bars": k, "Consolidation Bars": n, "Breakout Level": round(resistance, 3),
+                       "Consolidation Low": round(low, 3), "Impulse 38.2% Body Level": round(level, 3),
+                       "Pattern Status": "BREAKOUT" if breakout else "FORMING", "Setup": BREAKOUT_STRATEGY})
+            if not breakout:
+                result["Side"] = "WATCH"
+            return result
+    return None
+
+
 def detect_impulse_consolidation_breakout(
     frame: pd.DataFrame,
     *,
@@ -192,6 +235,9 @@ def detect_impulse_consolidation_breakout(
     minimum_relative_volume: float = 1.2,
 ) -> dict[str, Any] | None:
     """Detect BUY-only bullish impulse, controlled consolidation and breakout."""
+    multi = _multi_flag(frame, timeframe, True)
+    if multi is not None:
+        return multi
     if not _has_valid_indicators(frame, minimum_rows=25, timeframe=timeframe):
         return None
 
@@ -332,6 +378,9 @@ def detect_impulse_consolidation_pattern(
             "Setup": BREAKOUT_STRATEGY,
         }
 
+    multi = _multi_flag(frame, timeframe, False)
+    if multi is not None:
+        return multi
     if not _has_valid_indicators(frame, minimum_rows=26, timeframe=timeframe):
         return None
 
