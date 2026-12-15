@@ -196,15 +196,30 @@ def detect_impulse_consolidation_breakout(
             continue
 
         impulse_range = _number(impulse, "RANGE")
-        impulse_midpoint = (
-            _number(impulse, "High") + _number(impulse, "Low")
-        ) / 2.0
-        if not pd.notna(impulse_range) or impulse_range <= 0:
+        impulse_open = _number(impulse, "Open")
+        impulse_close = _number(impulse, "Close")
+        if (
+            not pd.notna(impulse_range)
+            or impulse_range <= 0
+            or not pd.notna(impulse_open)
+            or not pd.notna(impulse_close)
+            or impulse_close <= impulse_open
+        ):
             continue
+
+        # Measure the 38.2% pullback from the impulse candle's close into
+        # its real body (Open -> Close), not from the full High -> Low range.
+        impulse_body = impulse_close - impulse_open
+        body_38_2_retracement = impulse_close - (impulse_body * 0.382)
 
         consolidation_ranges = consolidation["RANGE"].astype(float)
         consolidation_bodies = consolidation["BODY_PCT"].astype(float)
-        if consolidation_ranges.isna().any() or consolidation_bodies.isna().any():
+        consolidation_closes = consolidation["Close"].astype(float)
+        if (
+            consolidation_ranges.isna().any()
+            or consolidation_bodies.isna().any()
+            or consolidation_closes.isna().any()
+        ):
             continue
         if (consolidation_ranges > maximum_consolidation_range_ratio * impulse_range).any():
             continue
@@ -225,7 +240,7 @@ def detect_impulse_consolidation_breakout(
         )
         if (
             bullish_impulse
-            and (consolidation["Low"] >= impulse_midpoint * 0.999).all()
+            and (consolidation_closes >= body_38_2_retracement).all()
             and (consolidation["High"] < _number(impulse, "High")).all()
             and current_close > current_open
             and current_close > consolidation_high
@@ -236,10 +251,11 @@ def detect_impulse_consolidation_breakout(
                 strategy=BREAKOUT_STRATEGY,
                 row=current,
                 timeframe=timeframe,
-                reason="Strong bullish impulse, controlled consolidation and bullish close above consolidation high, EMA9 and VWAP with relative volume.",
+                reason="Strong bullish impulse, consolidation closes held above the impulse body's 38.2% retracement, and bullish close above consolidation high, EMA9 and VWAP with relative volume.",
                 extra={
                     "Consolidation Bars": consolidation_count,
                     "Breakout Level": round(consolidation_high, 3),
+                    "Impulse 38.2% Body Level": round(body_38_2_retracement, 3),
                     "Impulse Date": pd.Timestamp(impulse.name).isoformat(),
                 },
             )
