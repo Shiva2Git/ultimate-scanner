@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import pandas as pd
 
 from markets.nse.intraday_indicators import add_intraday_indicators
 from markets.nse.intraday_strategies import (
     BREAKOUT_STRATEGY,
+    COMBINED_STRATEGY,
+    COMBINED_STRATEGY_KEY,
     VWAP_STRATEGY,
     detect_impulse_consolidation_breakout,
     detect_vwap_pullback_continuation,
+    evaluate_intraday_strategies,
 )
 
 
@@ -69,6 +73,57 @@ class IntradayIndicatorTests(unittest.TestCase):
         self.assertAlmostEqual(float(result["VWAP"].iloc[1]), 10.0)
         self.assertAlmostEqual(float(result["VWAP"].iloc[2]), 20.0)
         self.assertAlmostEqual(float(result["VWAP"].iloc[3]), 20.0)
+        self.assertEqual(result["SESSION_VOLUME"].tolist(), [100, 200, 100, 200])
+
+
+class CombinedStrategyTests(unittest.TestCase):
+    def test_either_or_both_setup_paths_return_one_combined_buy_signal(self) -> None:
+        base = {
+            "Side": "BUY",
+            "Timeframe": "5m",
+            "Candle Time": "2026-12-15T12:00:00+05:30",
+            "Entry": 100.0,
+            "EMA9": 99.0,
+            "EMA20": 98.0,
+            "VWAP": 98.5,
+            "Volume Ratio": 1.4,
+        }
+        vwap = {
+            **base,
+            "Strategy": VWAP_STRATEGY,
+            "Strategy Key": "VWAP_PULLBACK_CONTINUATION",
+            "Reason": "VWAP pullback confirmed.",
+        }
+        breakout = {
+            **base,
+            "Strategy": BREAKOUT_STRATEGY,
+            "Strategy Key": "IMPULSE_CONSOLIDATION_BREAKOUT",
+            "Reason": "Impulse consolidation breakout confirmed.",
+            "Consolidation Bars": 2,
+        }
+
+        with patch(
+            "markets.nse.intraday_strategies.detect_vwap_pullback_continuation",
+            return_value=vwap,
+        ), patch(
+            "markets.nse.intraday_strategies.detect_impulse_consolidation_breakout",
+            return_value=breakout,
+        ):
+            signals = evaluate_intraday_strategies(
+                make_indicator_frame(),
+                timeframe="5m",
+                enabled_strategies=[COMBINED_STRATEGY],
+            )
+
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["Strategy"], COMBINED_STRATEGY)
+        self.assertEqual(signals[0]["Strategy Key"], COMBINED_STRATEGY_KEY)
+        self.assertEqual(
+            signals[0]["Setup"],
+            f"{VWAP_STRATEGY} + {BREAKOUT_STRATEGY}",
+        )
+        self.assertEqual(signals[0]["Consolidation Bars"], 2)
+        self.assertEqual(signals[0]["Side"], "BUY")
 
 
 class VWAPPullbackTests(unittest.TestCase):
