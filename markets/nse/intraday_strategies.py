@@ -198,10 +198,16 @@ def detect_impulse_consolidation_breakout(
     current_ema20 = _number(current, "EMA20")
     current_vwap = _number(current, "VWAP")
     current_body_pct = _number(current, "BODY_PCT")
-    if not all(pd.notna(value) for value in (
-        current_close, current_open, current_ema9,
-        current_ema20, current_vwap, current_body_pct,
-    )):
+    required_current_values = [
+        current_close,
+        current_open,
+        current_ema9,
+        current_ema20,
+        current_body_pct,
+    ]
+    if not _is_daily_timeframe(timeframe):
+        required_current_values.append(current_vwap)
+    if not all(pd.notna(value) for value in required_current_values):
         return None
 
     bullish_trend = _bullish_trend_ok(current, timeframe=timeframe)
@@ -286,7 +292,12 @@ def detect_impulse_consolidation_breakout(
                 strategy=BREAKOUT_STRATEGY,
                 row=current,
                 timeframe=timeframe,
-                reason="Strong bullish impulse, consolidation closes held above the impulse body's 38.2% retracement, and bullish close above consolidation high, EMA9 and VWAP with relative volume.",
+                reason=(
+                    "Strong bullish impulse, consolidation closes held above the impulse body's 38.2% retracement, "
+                    "and bullish close above consolidation high and EMA9 with relative volume."
+                    if _is_daily_timeframe(timeframe)
+                    else "Strong bullish impulse, consolidation closes held above the impulse body's 38.2% retracement, and bullish close above consolidation high, EMA9 and VWAP with relative volume."
+                ),
                 extra={
                     "Consolidation Bars": consolidation_count,
                     "Breakout Level": round(consolidation_high, 3),
