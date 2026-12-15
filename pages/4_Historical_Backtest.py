@@ -17,7 +17,6 @@ from markets.nse.intraday_scanner import load_intraday_universe
 from utils.database import get_settings, init_db
 from utils.ui import apply_global_styles, page_header
 
-MAX_BACKTEST_SYMBOLS = 100
 TIMEFRAMES = ["5m", "15m"]
 
 init_db()
@@ -82,17 +81,27 @@ end_date = selected_date
 
 symbol_col, capital_col = st.columns([2, 1])
 with symbol_col:
-    default_symbols = symbols[: min(10, MAX_BACKTEST_SYMBOLS)]
-    selected_symbols = st.multiselect(
-        "NSE EQ stocks to test",
-        options=symbols,
-        default=default_symbols,
-        help=f"Choose up to {MAX_BACKTEST_SYMBOLS} symbols. The first 10 symbols are preselected so you can run a test immediately; change the selection as needed.",
+    test_all_eq = st.checkbox(
+        f"Test all NSE EQ stocks ({len(symbols):,} symbols)",
+        value=True,
+        disabled=not symbols,
+        help="When enabled, every EQ-series symbol from the configured equity_l.csv universe is tested. Downloads are processed in 50-symbol batches.",
     )
-    if default_symbols:
-        st.caption(f"{len(default_symbols)} symbols preselected for a quick first run. You can add or remove symbols.")
-    elif not symbols:
-        st.error("No NSE symbols were loaded. Check the equity_l.csv file and Global Settings.")
+    if test_all_eq:
+        selected_symbols = list(symbols)
+        st.caption(
+            f"All {len(selected_symbols):,} NSE EQ stocks selected. "
+            "Yahoo requests will run in batches of 50 symbols."
+        )
+    else:
+        selected_symbols = st.multiselect(
+            "Choose NSE EQ stocks",
+            options=symbols,
+            default=[],
+            help="Turn off the all-stocks option to run a smaller custom universe.",
+        )
+    if not symbols:
+        st.error("No NSE EQ symbols were loaded. Check the equity_l.csv file and Global Settings.")
 
 with capital_col:
     capital_per_trade = st.number_input(
@@ -139,7 +148,7 @@ date_valid = (
     isinstance(selected_date, date)
     and earliest_date <= selected_date <= latest_completed_date
 )
-symbol_valid = 0 < len(selected_symbols) <= MAX_BACKTEST_SYMBOLS
+symbol_valid = len(selected_symbols) > 0
 
 run_backtest = st.button(
     "Run historical backtest",
@@ -148,10 +157,8 @@ run_backtest = st.button(
     disabled=not (date_valid and symbol_valid),
 )
 
-if len(selected_symbols) > MAX_BACKTEST_SYMBOLS:
-    st.error(f"Select no more than {MAX_BACKTEST_SYMBOLS} symbols per run.")
-elif not selected_symbols:
-    st.caption("Select at least one EQ symbol to enable the backtest.")
+if not selected_symbols:
+    st.caption("Select all NSE EQ stocks or choose a custom list to enable the backtest.")
 
 if run_backtest:
     progress = st.progress(0, text="Preparing historical backtest...")
@@ -190,7 +197,7 @@ if run_backtest:
         )
         progress.progress(1.0, text="Backtest completed")
         progress_text.success(
-            f"Completed {stats['symbols_processed']:,} symbols · {len(trades):,} trades."
+            f"Completed {stats['symbols_processed']:,} of {stats['symbols_total']:,} selected EQ stocks · {len(trades):,} trades."
         )
     except Exception as exc:
         progress.empty()
@@ -313,4 +320,7 @@ if st.session_state.get("historical_backtest_key") == result_key:
         for error in stats.get("errors", []):
             st.text(error)
 elif st.session_state.get("historical_backtest_trades") is None:
-    st.info("Choose one trading date and timeframe. Ten EQ symbols are preselected so you can run the backtest immediately.")
+    st.info(
+        f"Choose one trading date and timeframe. All {len(symbols):,} NSE EQ stocks are selected by default; "
+        "you can switch to a custom stock list before running."
+    )
