@@ -6,6 +6,8 @@ import pandas as pd
 
 VWAP_STRATEGY = "VWAP Pullback Continuation"
 BREAKOUT_STRATEGY = "Impulse and Consolidation Breakout"
+COMBINED_STRATEGY = "Combined VWAP Pullback + Impulse Breakout"
+COMBINED_STRATEGY_KEY = "COMBINED_VWAP_IMPULSE_BUY"
 
 STRATEGY_KEYS = {
     VWAP_STRATEGY: "VWAP_PULLBACK_CONTINUATION",
@@ -251,22 +253,52 @@ def evaluate_intraday_strategies(
     timeframe: str,
     enabled_strategies: list[str],
 ) -> list[dict[str, Any]]:
-    """Return BUY signals only from the enabled intraday strategies."""
+    """Evaluate the combined BUY strategy, whose two setup paths are alternatives."""
+    if COMBINED_STRATEGY in enabled_strategies:
+        vwap_signal = detect_vwap_pullback_continuation(
+            frame,
+            timeframe=timeframe,
+        )
+        breakout_signal = detect_impulse_consolidation_breakout(
+            frame,
+            timeframe=timeframe,
+        )
+        triggered = [
+            signal
+            for signal in (vwap_signal, breakout_signal)
+            if signal is not None
+        ]
+        if not triggered:
+            return []
+
+        # Either setup can trigger the combined strategy. If both trigger on the
+        # same candle, return one combined signal rather than duplicate rows.
+        result = dict(triggered[0])
+        setup_names = [
+            signal["Strategy"]
+            for signal in triggered
+        ]
+        result["Strategy"] = COMBINED_STRATEGY
+        result["Strategy Key"] = COMBINED_STRATEGY_KEY
+        result["Setup"] = " + ".join(setup_names)
+        if len(triggered) > 1:
+            for key, value in triggered[1].items():
+                if key not in {"Strategy", "Strategy Key", "Side", "Timeframe", "Candle Time", "Entry", "EMA9", "EMA20", "VWAP", "Volume Ratio", "Reason"}:
+                    result[key] = value
+            result["Reason"] = "Both entry paths triggered on this candle. " + " ".join(
+                signal["Reason"] for signal in triggered
+            )
+        return [result]
+
+    # Backward compatibility for callers that still explicitly select a single
+    # legacy setup name.
     signals: list[dict[str, Any]] = []
     if VWAP_STRATEGY in enabled_strategies:
-        signal = detect_vwap_pullback_continuation(
-            frame,
-            timeframe=timeframe,
-        )
+        signal = detect_vwap_pullback_continuation(frame, timeframe=timeframe)
         if signal:
             signals.append(signal)
-
     if BREAKOUT_STRATEGY in enabled_strategies:
-        signal = detect_impulse_consolidation_breakout(
-            frame,
-            timeframe=timeframe,
-        )
+        signal = detect_impulse_consolidation_breakout(frame, timeframe=timeframe)
         if signal:
             signals.append(signal)
-
     return signals
