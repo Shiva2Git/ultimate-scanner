@@ -93,31 +93,6 @@ def _local_now(now: datetime | None = None) -> datetime:
     return value.astimezone(INDIA_TZ)
 
 
-def _filter_completed_session_bars(
-    candles: pd.DataFrame,
-    *,
-    selected_date: date,
-    timeframe: str,
-    now: datetime | None = None,
-) -> pd.DataFrame:
-    if candles is None or candles.empty:
-        return pd.DataFrame()
-
-    frame = candles.sort_index()
-    frame = frame[frame.index.date <= selected_date]
-    if frame.empty:
-        return frame
-
-    minutes = TIMEFRAME_MINUTES[timeframe]
-    if selected_date == _local_now(now).date():
-        current_time = _local_now(now)
-        bar_end = frame.index + pd.Timedelta(minutes=minutes)
-        frame = frame[bar_end <= current_time]
-
-    frame = frame[frame.index.date == selected_date]
-    return frame
-
-
 def _prepare_symbol_history(
     candles: pd.DataFrame,
     *,
