@@ -69,10 +69,27 @@ def send(token,chat,text,picture=None):
     if not r.json().get("ok"):
         raise ValueError("Telegram rejected request")
 
+DAILY_LIMIT=5
+
+
+def prioritize(candidates, claimed):
+    # Process close times in sequence. Never use exit prices or later signals to rank.
+    seen=set(claimed)
+    for stamp,row,history in sorted(candidates,key=lambda item: (
+            item[0],-item[1].get("Quality points",0),
+            -item[1].get("Volume multiple",0),item[1]["Symbol"])):
+        if len(seen)>=DAILY_LIMIT: break
+        if row["Symbol"] in seen: continue
+        seen.add(row["Symbol"])
+        yield stamp,row,history
+
+
 def deliver(symbol,day,credentials,h,res,tf):
     key=(str(day),symbol)
     with db() as c:
-        if not c.execute("insert or ignore into alerts values (?,?)",key).rowcount:
+        if not c.execute("""insert or ignore into alerts(day,symbol)
+                select ?,? where (select count(*) from alerts where day=?) < ?""",
+                (*key,str(day),DAILY_LIMIT)).rowcount:
             return True
     try:
         picture=chart(h,res)
@@ -87,6 +104,11 @@ def deliver(symbol,day,credentials,h,res,tf):
             status=getattr(response,"status_code",None)
             if status:
                 reason=f"HTTP {status}"
+            # A lost response may mean Telegram already accepted this message.
+            if isinstance(exc,requests.RequestException) and not status and not isinstance(exc,requests.ConnectTimeout):
+                with db() as c:
+                    c.execute("insert or replace into failures values (?,?,?)",(*key,"Delivery unknown; slot reserved"))
+                return True
             if status==429 or (status in (400,401,403) and picture is None): break
             picture=None
             if attempt<2: time.sleep(2**attempt)
@@ -102,6 +124,7 @@ def deliver(symbol,day,credentials,h,res,tf):
 
 def scan(cfg,day,live=False,credentials=None,progress=None):
     rows=[]
+    candidates=[]
     tf=cfg["timeframe"]
     now=datetime.now(IST)
     symbols=universe()
@@ -147,12 +170,12 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
             h=f.iloc[:i+1]
             res=detect(h,cfg)
             if not res or (live and i<last and res["Status"]!="BUY"): continue
-            res["Symbol"]=symbol
+            res=dict(res,Symbol=symbol)
             res["Strategy"]=cfg["strategy"]
             if not live and res["Status"]=="BUY":
                 if i+1>=len(f) or (tf!="1d" and i==last):
                     res["Outcome"]="Awaiting next session" if tf=="1d" else "No same-session entry"
-                    rows.append(res)
+                    candidates.append((f.index[i],res,None))
                     break
                 exit_index=i+1 if tf=="1d" else last
                 res["Entry time"]=str(f.index[i+1])
@@ -177,15 +200,25 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
                     res.update({"Stop loss":stop,"2R target":round(target,3),"Exit price":round(exit_price,3),"Outcome":outcome,"Net return %":round(100*(exit_price/entry-1)-0.2,3),"Net R":round((exit_price-entry-entry*.002)/(entry-stop),3)})
                 else:
                     res["Outcome"]="Invalid entry risk"
-            rows.append(res)
-            if live and res["Status"]=="BUY" and credentials:
-                if settings()!=cfg or not deliver(symbol,day,credentials,h,res,tf):
-                    updates.append((*key,symbol,str(f.index[i]-pd.Timedelta(seconds=1))))
-                    break
-            if not live and res["Status"]=="BUY": break
-        else:
-            if live:
-                updates.append((*key,symbol,str(f.index[last])))
+            if res["Status"]=="BUY":
+                history=h.tail(60).copy() if live and credentials else None
+                candidates.append((f.index[i],res,history))
+                if not live: break
+            else:
+                rows.append(res)
+        if live:
+            updates.append((*key,symbol,str(f.index[last])))
+    claimed=set()
+    if live:
+        with db() as c:
+            claimed={r[0] for r in c.execute("select symbol from alerts where day=?",(str(day),))}
+    for stamp,res,history in prioritize(candidates,claimed):
+        rows.append(res)
+        if live and credentials:
+            if settings()!=cfg: return []
+            symbol=res["Symbol"]
+            if not deliver(symbol,day,credentials,history,res,tf):
+                updates.append((*key,symbol,str(stamp-pd.Timedelta(seconds=1))))
     if updates:
         with db() as c:
             c.executemany("insert or replace into cursors values (?,?,?,?)",updates)

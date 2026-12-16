@@ -76,10 +76,14 @@ st.sidebar.title("Ultimate Scanner")
 st.sidebar.caption("NSE EQUITY • BULLISH PATTERNS")
 page=st.sidebar.radio("Navigation",["Dashboard","Global Settings","Historical Backtesting"])
 cfg=settings()
+with db() as conn:
+    used=conn.execute("select count(*) from alerts where day=?",(str(datetime.now(IST).date()),)).fetchone()[0]
+st.sidebar.metric("BUY slots used today",f"{used} / 5")
+st.sidebar.caption("Five unique stocks per IST day across strategies. Each candle is ranked by quality points, then volume multiple. Backtests start with five slots.")
 if page!="Dashboard": st.title(page)
 if page=="Global Settings":
     st.caption("Select one strategy. Liquidity Sweep uses pure price action on 5m or 15m only. Eight completed bars required. Earliest signal 09:55 IST (5m) or 11:15 IST (15m), latest 14:30 IST.")
-    st.caption("Confirmed requires higher highs and higher lows across the last two completed 15m bars, a bullish body of at least 50% of the signal range and volume at least the median of the previous six bars. Original keeps the previous sweep rules.")
+    st.caption("Confirmed requires higher highs and higher lows across the last two completed 15m bars, a bullish body of at least 50% of the signal range and volume at least the median of the previous six bars. Also requires two of three points — body ≥60%, close in the top 20%, volume ≥1.25× median. Original keeps the previous sweep rules.")
     with st.form("settings"):
         strategy=st.selectbox("Strategy",list(STRATEGIES),index=list(STRATEGIES).index(cfg["strategy"]),format_func=STRATEGIES.get)
         mode=st.selectbox("Strategy 2 confirmation",["Confirmed","Original"],index=int(cfg["sweep_mode"]=="Original"))
@@ -124,7 +128,7 @@ elif page=="Dashboard":
     with db() as c:
         failures=c.execute("select symbol,reason from failures where day=?",(str(datetime.now(IST).date()),)).fetchall()
     if failures:
-        st.error("Telegram delivery failed · "+", ".join(f"{sym} ({reason})" for sym,reason in failures))
+        st.error("Telegram delivery issues · "+", ".join(f"{sym} ({reason})" for sym,reason in failures))
 
     frame=pd.DataFrame(rows)
     buys=sum(x.get("Status")=="BUY" for x in rows)
@@ -150,7 +154,7 @@ elif page=="Dashboard":
         filtered=frame.copy()
         if search: filtered=filtered[filtered["Symbol"].str.contains(search,case=False,regex=False)]
         if status!="All": filtered=filtered[filtered["Status"]==status]
-        columns=["Symbol","Strategy","Mode","Support","Sweep time","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
+        columns=["Symbol","Strategy","Mode","Quality points","Volume multiple","Support","Sweep time","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
         st.dataframe(filtered[[x for x in columns if x in filtered]],hide_index=True,use_container_width=True,column_config={"Price":st.column_config.NumberColumn(format="₹%.2f"),"Resistance":st.column_config.NumberColumn(format="₹%.2f"),"Volume":st.column_config.NumberColumn(format="%d")})
         st.download_button("Download watchlist CSV",filtered.to_csv(index=False),"watchlist.csv","text/csv")
     st.caption("Results reflect the latest saved scan, which may predate the current settings.")

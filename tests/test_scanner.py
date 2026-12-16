@@ -82,9 +82,9 @@ class ScannerTests(unittest.TestCase):
         self.assertNotEqual((engine.detect(f,self.cfg) or {}).get("Status"),"BUY")
 
     def test_sweep(self):
-        f=pd.DataFrame(dict(Open=[104.,103,104,105,102,105,107,107],
+        f=pd.DataFrame(dict(Open=[104.,103,104,105,102,105,107,107.0],
             High=[105,104,106,105,105,108,107,110],Low=[102,100,103,102,99,104,106,106.2],
-            Close=[103,102,105,103,104,107,106.5,109],Volume=25000),
+            Close=[103,102,105,103,104,107,106.5,109.5],Volume=25000),
             index=pd.date_range("2025-01-03 09:15",periods=8,freq="15min",tz=rt.IST))
         cfg=dict(self.cfg,strategy="sweep",timeframe="15m")
         self.assertIsNone(engine.detect(f.iloc[:-1],cfg))
@@ -110,3 +110,21 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual((saved["strategy"],saved["timeframe"],saved["volume"]),("sweep","5m",30000))
         saved["strategy"]="continuation"
         self.assertEqual(rt.resolve_settings(saved)["strategy"],"continuation")
+
+    def test_rank_by_close_then_quality(self):
+        pool=[(1,{"Symbol":str(i),"Quality points":2,"Volume multiple":i},None) for i in range(9)]
+        pool.extend([(1,{"Symbol":"A","Quality points":3},None),
+                     (2,{"Symbol":"B","Quality points":3},None)])
+        self.assertEqual([r["Symbol"] for _,r,_ in rt.prioritize(pool,{"8"})],["A","7","6","5"])
+
+    def test_daily_limit(self):
+        self.mock("chart",return_value=None)
+        send=self.mock("send")
+        for day in [self.day,self.day+pd.Timedelta(days=1)]:
+            for i in range(9):
+                rt.deliver(str(i),day,("bot","chat"),None,{},"5m")
+        self.assertEqual(send.call_count,10)
+
+    def test_backtest_limit(self):
+        self.data.return_value=[(str(i),self.frame) for i in range(12)]
+        self.assertEqual(len(rt.scan(self.cfg,self.day)),5)
