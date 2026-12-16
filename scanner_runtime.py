@@ -6,7 +6,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from engine import IST, MINUTES, batches, detect, universe
+from engine import RESEARCH, IST, MINUTES, batches, detect, universe
 
 def signature(cfg):
     return json.dumps({k:v for k,v in cfg.items() if k!="enabled"},sort_keys=True)
@@ -123,6 +123,8 @@ def deliver(symbol,day,credentials,h,res,tf):
 
 
 def scan(cfg,day,live=False,credentials=None,progress=None):
+    if live and cfg["strategy"] in RESEARCH:
+        raise ValueError("Research strategies are historical only")
     rows=[]
     candidates=[]
     tf=cfg["timeframe"]
@@ -184,7 +186,8 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
                 res["Session return %"]=round(100*(float(f.Close.iloc[exit_index])/entry-1),2)
                 stop=float(res["Stop reference"])
                 if entry>stop>0:
-                    target=entry+2*(entry-stop)
+                    multiple=cfg.get("research_target",2) if cfg["strategy"] in RESEARCH else 2
+                    target=entry+multiple*(entry-stop)
                     exit_price=float(f.Close.iloc[exit_index])
                     outcome="Session close"
                     for j in range(i+1,exit_index+1):
@@ -197,7 +200,7 @@ def scan(cfg,day,live=False,credentials=None,progress=None):
                             exit_price=stop;outcome="Stop";break
                         if bar.High>=target:
                             exit_price=target;outcome="Target";break
-                    res.update({"Stop loss":stop,"2R target":round(target,3),"Exit price":round(exit_price,3),"Outcome":outcome,"Net return %":round(100*(exit_price/entry-1)-0.2,3),"Net R":round((exit_price-entry-entry*.002)/(entry-stop),3)})
+                    res.update({"Stop loss":stop,f"{multiple}R target":round(target,3),"Exit price":round(exit_price,3),"Outcome":outcome,"Net return %":round(100*(exit_price/entry-1)-0.2,3),"Net R":round((exit_price-entry-entry*.002)/(entry-stop),3)})
                 else:
                     res["Outcome"]="Invalid entry risk"
             if res["Status"]=="BUY":

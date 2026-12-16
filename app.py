@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta
 import json,threading
 
 import pandas as pd
-from engine import IST, MINUTES, STRATEGIES, universe
+from engine import RESEARCH, IST, MINUTES, STRATEGIES, universe
 from scanner_runtime import db, settings, send, scan, signature, saved_rows
 
 st.set_page_config(page_title="Ultimate Scanner",page_icon="📈",layout="wide")
@@ -160,8 +160,15 @@ elif page=="Dashboard":
     st.caption("Results reflect the latest saved scan, which may predate the current settings.")
 else:
     day=st.date_input("Trading date",max_value=datetime.now(IST).date())
+    options={cfg["strategy"]:STRATEGIES[cfg["strategy"]], **RESEARCH}
+    choice=st.selectbox("Historical strategy", list(options), format_func=options.get)
+    if choice in RESEARCH:
+        target=st.radio("Research target (R)",[1,2],index=int(choice=="drive"),horizontal=True)
+        cfg=dict(cfg,strategy=choice,timeframe="5m",research_target=target)
+        st.warning("Research only. Both setups lost money after simulated costs in the initial sample. Live alerts are unchanged.")
+        st.caption("Bullish close above VWAP, 09:35–12:00 IST. Stop 0.1% below the last three bars’ low. Ties use relative volume.")
+        st.caption("Close above all prior session highs and at least 1% above the open." if choice=="drive" else "Previous close at or below VWAP, then close above the previous high.")
     st.write("Timeframe:",cfg["timeframe"])
-    st.write("Active strategy:",STRATEGIES[cfg["strategy"]])
     if cfg["strategy"]=="sweep":
         mode=st.radio("Backtest only",["Confirmed","Original"],index=int(cfg["sweep_mode"]=="Original"),horizontal=True)
         cfg=dict(cfg,sweep_mode=mode)
@@ -188,7 +195,8 @@ else:
                 a.metric("Simulated trades",len(trades))
                 b.metric("Net win rate",f"{100*(trades['Net return %']>0).mean():.1f}%")
                 c.metric("Average net R",f"{trades['Net R'].mean():.2f}")
-                st.caption("Simulation: next open entry, strategy-specific stop, 2R target, session close fallback, 0.20% round-trip cost assumption. Stop first when both levels touch in one candle.")
+                st.metric("Average net return per trade",f"{trades['Net return %'].mean():+.3f}%")
+                st.caption(f"Simulation: next open entry, strategy-specific stop, {cfg.get('research_target',2)}R target, session close fallback, 0.20% round-trip cost assumption. Stop first when both levels touch in one candle.")
         buy_tab,forming_tab=st.tabs(["Confirmed BUY signals","Forming patterns (not trades)"])
         with buy_tab:
             st.caption("All applicable confirmations passed at the completed signal candle. Entry uses next candle open when available.")

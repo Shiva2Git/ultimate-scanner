@@ -33,7 +33,48 @@ def indicators(f, timeframe="5m"):
 
 STRATEGIES={"continuation":"Existing EMA / VWAP Pattern","sweep":"Liquidity Sweep + Structure Shift + Retest"}
 
+RESEARCH = {"drive": "Opening momentum", "reclaim": "VWAP reclaim"}
+
+
+def research_signal(f, settings):
+    if f.empty or settings["timeframe"] != "5m":
+        return None
+    end = f.index[-1]
+    start = end.normalize() + pd.Timedelta(hours=9, minutes=15)
+    count = int((end-start) / pd.Timedelta(minutes=5)) + 1
+    if not 4 <= count <= 33:
+        return None
+    bars = f.tail(count)
+    if not bars.index.equals(pd.date_range(start, periods=count, freq="5min")):
+        return None
+    x = bars.iloc[-1]
+    volume = int(bars.Volume.sum())
+    if volume < settings["volume"] or not settings["min_price"] <= x.Close <= settings["max_price"]:
+        return None
+    if x.Close <= x.Open or not x.Close > x.VWAP:
+        return None
+    previous = bars.iloc[-2]
+    strategy = settings["strategy"]
+    if strategy == "drive":
+        level = bars.High.iloc[:-1].max()
+        if x.Close < bars.Open.iloc[0] * 1.01:
+            return None
+    else:
+        level = previous.High
+        if not previous.Close <= previous.VWAP:
+            return None
+    if x.Close <= level:
+        return None
+    median = bars.Volume.iloc[-7:-1].median()
+    return {"Pattern": RESEARCH[strategy], "Status": "BUY", "Time": str(end),
+            "Price": float(x.Close), "Volume": volume, "VWAP": float(x.VWAP),
+            "Resistance": float(level), "Stop reference": round(float(bars.Low.tail(3).min())*.999,4),
+            "Volume multiple": round(float(x.Volume)/max(1,float(median)),3)}
+
+
 def detect(f, settings):
+    if settings.get("strategy") in RESEARCH:
+        return research_signal(f, settings)
     if settings.get("strategy","sweep")=="sweep":
         return detect_sweep(f,settings)
     return detect_continuation(f,settings)

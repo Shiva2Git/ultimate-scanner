@@ -128,3 +128,23 @@ class ScannerTests(unittest.TestCase):
     def test_backtest_limit(self):
         self.data.return_value=[(str(i),self.frame) for i in range(12)]
         self.assertEqual(len(rt.scan(self.cfg,self.day)),5)
+
+    def test_research(self):
+        f=self.frame.copy()
+        f["High"]=[101,101,101,103]
+        f["Close"]=[100,100,100,102]
+        f["VWAP"]=100.5
+        f["Volume"]=25000
+        for strategy in ["drive","reclaim"]:
+            cfg=dict(self.cfg,strategy=strategy)
+            self.assertEqual(engine.detect(f,cfg)["Status"],"BUY")
+            self.assertIsNone(engine.detect(f.drop(f.index[1]),cfg))
+            with self.assertRaises(ValueError):
+                rt.scan(cfg,self.day,True)
+        f.loc[f.index[-2],"VWAP"]=99
+        self.assertIsNone(engine.detect(f,cfg))
+
+    def test_research_target(self):
+        result=rt.scan(dict(self.cfg,strategy="drive",research_target=1),self.day)[0]
+        self.assertEqual(result["1R target"],105)
+        self.assertEqual(result["Net return %"],4.8)
