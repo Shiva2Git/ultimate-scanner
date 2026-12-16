@@ -69,6 +69,7 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(rt.saved_rows("[]",self.cfg),[])
 
     def test_continuation(self):
+        self.cfg["strategy"]="continuation"
         c=[150.]*31+[153.,156.,156.,156.,157.]
         f=pd.DataFrame({"Close":c,"Open":[150.]*31+[150.,153.,156.,156.,156.1],
             "Volume":[21000]*35+[50000],"ATR":1.0,"VWAP":149.,
@@ -81,10 +82,31 @@ class ScannerTests(unittest.TestCase):
         self.assertNotEqual((engine.detect(f,self.cfg) or {}).get("Status"),"BUY")
 
     def test_sweep(self):
-        f=pd.DataFrame(dict(Open=[104,103,104,105,102,105,107,107],
-            High=[105,104,106,105,105,108,107,110],Low=[102,100,103,102,99,104,106,106],
+        f=pd.DataFrame(dict(Open=[104.,103,104,105,102,105,107,107],
+            High=[105,104,106,105,105,108,107,110],Low=[102,100,103,102,99,104,106,106.2],
             Close=[103,102,105,103,104,107,106.5,109],Volume=25000),
             index=pd.date_range("2025-01-03 09:15",periods=8,freq="15min",tz=rt.IST))
         cfg=dict(self.cfg,strategy="sweep",timeframe="15m")
         self.assertIsNone(engine.detect(f.iloc[:-1],cfg))
         self.assertEqual(engine.detect(f,cfg)["Status"],"BUY")
+        f.loc[f.index[-1],"Volume"]=100
+        self.assertIsNone(engine.detect(f,cfg))
+        self.assertEqual(engine.detect(f,dict(cfg,sweep_mode="Original"))["Status"],"BUY")
+        f.loc[f.index[-1],"Volume"]=25000
+        f.loc[f.index[-1],"Open"]=108.5
+        self.assertIsNone(engine.detect(f,cfg))
+
+    def test_incomplete_quarter_hour(self):
+        f=pd.DataFrame(dict(High=[3,4,5,6,7,8,1,2],Low=[1,2,2,3,4,5,0,0]),
+            index=pd.date_range("2025-01-03 09:15",periods=8,freq="5min",tz=rt.IST))
+        self.assertTrue(engine.bullish_structure(f,"5m"))
+        self.assertFalse(engine.bullish_structure(f.drop(f.index[4]),"5m"))
+        f.iloc[4,1]=0
+        self.assertFalse(engine.bullish_structure(f,"5m"))
+
+    def test_defaults(self):
+        self.assertEqual(rt.resolve_settings({})["strategy"],"sweep")
+        saved=rt.resolve_settings(dict(strategy="continuation",timeframe="1h",volume=30000))
+        self.assertEqual((saved["strategy"],saved["timeframe"],saved["volume"]),("sweep","5m",30000))
+        saved["strategy"]="continuation"
+        self.assertEqual(rt.resolve_settings(saved)["strategy"],"continuation")

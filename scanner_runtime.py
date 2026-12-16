@@ -17,7 +17,7 @@ def saved_rows(raw,cfg):
         return record["rows"]
     return []
 
-DEFAULT={"strategy":"continuation","timeframe":"5m","min_price":100,"max_price":3000,"volume":20000,"enabled":False}
+DEFAULT={"strategy":"sweep","sweep_mode":"Confirmed","timeframe":"5m","min_price":100,"max_price":3000,"volume":20000,"enabled":False}
 def db():
     c=sqlite3.connect("scanner_v2.sqlite",timeout=30)
     c.execute("create table if not exists settings (id integer primary key, value text)")
@@ -30,7 +30,19 @@ def db():
 def settings():
     with db() as c:
         r=c.execute("select value from settings where id=1").fetchone()
-    return {**DEFAULT,**(json.loads(r[0]) if r else {})}
+    return resolve_settings(json.loads(r[0]) if r else {})
+
+
+def resolve_settings(saved):
+    cfg={**DEFAULT,**saved}
+    # Older settings predate the mode picker. Subsequent explicit saves win.
+    if "sweep_mode" not in saved:
+        cfg["strategy"]="sweep"
+        if cfg["timeframe"] not in ("5m","15m"):
+            cfg["timeframe"]="5m"
+    return cfg
+
+
 def chart(f,res):
     f=f.tail(60)
     fig,ax=plt.subplots(figsize=(9,4))

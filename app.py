@@ -79,8 +79,10 @@ cfg=settings()
 if page!="Dashboard": st.title(page)
 if page=="Global Settings":
     st.caption("Select one strategy. Liquidity Sweep uses pure price action on 5m or 15m only. Eight completed bars required. Earliest signal 09:55 IST (5m) or 11:15 IST (15m), latest 14:30 IST.")
+    st.caption("Confirmed requires higher highs and higher lows across the last two completed 15m bars, a bullish body of at least 50% of the signal range and volume at least the median of the previous six bars. Original keeps the previous sweep rules.")
     with st.form("settings"):
         strategy=st.selectbox("Strategy",list(STRATEGIES),index=list(STRATEGIES).index(cfg["strategy"]),format_func=STRATEGIES.get)
+        mode=st.selectbox("Strategy 2 confirmation",["Confirmed","Original"],index=int(cfg["sweep_mode"]=="Original"))
         tf=st.selectbox("Timeframe",list(MINUTES),index=list(MINUTES).index(cfg["timeframe"]))
         lo=st.number_input("Minimum price",min_value=0,value=int(cfg["min_price"]))
         hi=st.number_input("Maximum price",min_value=1,value=int(cfg["max_price"]))
@@ -91,7 +93,7 @@ if page=="Global Settings":
             elif hi<lo: st.error("Invalid price range")
             else:
                 with db() as c:
-                    c.execute("insert or replace into settings values (1,?)",(json.dumps(dict(strategy=strategy,timeframe=tf,min_price=lo,max_price=hi,volume=vol,enabled=enabled)),))
+                    c.execute("insert or replace into settings values (1,?)",(json.dumps(dict(strategy=strategy,sweep_mode=mode,timeframe=tf,min_price=lo,max_price=hi,volume=vol,enabled=enabled)),))
                     c.execute("delete from results")
                 st.success("Saved")
                 st.rerun()
@@ -106,6 +108,7 @@ elif page=="Dashboard":
     c.metric("Scheduler","Enabled" if cfg["enabled"] else "Disabled")
     d.metric("Telegram","Configured" if credentials() else "Not configured")
     st.write("Active strategy:",STRATEGIES[cfg["strategy"]])
+    if cfg["strategy"]=="sweep": st.write("Sweep mode",cfg["sweep_mode"])
     st.caption("Scheduler status indicates configuration, not guaranteed background availability.")
     st.divider()
     if st.button("Scan now"):
@@ -147,7 +150,7 @@ elif page=="Dashboard":
         filtered=frame.copy()
         if search: filtered=filtered[filtered["Symbol"].str.contains(search,case=False,regex=False)]
         if status!="All": filtered=filtered[filtered["Status"]==status]
-        columns=["Symbol","Strategy","Support","Sweep time","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
+        columns=["Symbol","Strategy","Mode","Support","Sweep time","Status","Pattern","Price","Resistance","Volume","Time","Impulse bars","Base bars","EMA9","EMA20","VWAP","Relative volume","Stop reference","Quality passed"]
         st.dataframe(filtered[[x for x in columns if x in filtered]],hide_index=True,use_container_width=True,column_config={"Price":st.column_config.NumberColumn(format="₹%.2f"),"Resistance":st.column_config.NumberColumn(format="₹%.2f"),"Volume":st.column_config.NumberColumn(format="%d")})
         st.download_button("Download watchlist CSV",filtered.to_csv(index=False),"watchlist.csv","text/csv")
     st.caption("Results reflect the latest saved scan, which may predate the current settings.")
@@ -155,6 +158,9 @@ else:
     day=st.date_input("Trading date",max_value=datetime.now(IST).date())
     st.write("Timeframe:",cfg["timeframe"])
     st.write("Active strategy:",STRATEGIES[cfg["strategy"]])
+    if cfg["strategy"]=="sweep":
+        mode=st.radio("Backtest only",["Confirmed","Original"],index=int(cfg["sweep_mode"]=="Original"),horizontal=True)
+        cfg=dict(cfg,sweep_mode=mode)
     if cfg["timeframe"]=="1d":
         st.caption("Daily BUY trades enter at the next session open and exit by that session close. Unavailable entries are excluded from returns.")
     if st.button("Run backtest",type="primary"):
