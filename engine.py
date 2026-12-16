@@ -44,7 +44,7 @@ def detect_sweep(f,settings):
     session=f.loc[f.index.date==f.index[-1].date()]
     x=session.iloc[-1]
     end=x.name+pd.Timedelta(minutes=MINUTES[tf])
-    if not (datetime.strptime("09:30","%H:%M").time()<=end.time()<=datetime.strptime("14:30","%H:%M").time()): return None
+    if end.hour*60+end.minute > 870: return None
     vol=session.Volume.sum()
     if len(session)<8 or vol<settings["volume"] or not settings["min_price"]<=x.Close<=settings["max_price"]: return None
     if not (x.Close>x.Open and x.Close>x.Low+.6*(x.High-x.Low)): return None
@@ -89,36 +89,46 @@ def detect_continuation(f, settings):
         (x.High-x.Close)<=.20*candle_range and
         rvol>=1.5 and pd.notna(x.ATR) and x.ATR>0 and
         x.Close-x.EMA9<=1.5*x.ATR and x.EMA9>f.iloc[-4].EMA9)
+    # Base and impulse searches touch only the last 19 bars.
+    tail=f.tail(19)
+    opens,highs,lows,closes,emas,atrs=(tail[c].to_numpy() for c in ("Open","High","Low","Close","EMA20","ATR"))
+    vwap=tail["VWAP"].to_numpy() if intraday else None
     for confirmed in (True,False):
         if confirmed and not quality_ok: continue
-        end=len(f)-int(confirmed)
+        end=len(tail)-int(confirmed)
         for n in range(2,9):
-            base=f.iloc[end-n:end]
+            start=end-n
+            base_low=lows[start:end]
+            base_close=closes[start:end]
+            if (base_close<emas[start:end]).any(): continue
+            if intraday and (pd.isna(vwap[start:end]).any() or (base_close<vwap[start:end]).any()): continue
+            floor=base_low.min()
+            base_high=highs[start:end].max()
             for k in range(1,11):
-                pole=f.iloc[end-n-k:end-n]
-                if len(pole)!=k: continue
-                if intraday and pole.index[0].date()!=x.name.date(): continue
-                gain=pole.Close.iloc[-1]-pole.Open.iloc[0]
-                atr=pole.ATR.iloc[0]
-                if not (gain>=1.5*atr and gain>0 and (pole.Close>pole.Open).mean()>=0.6): continue
-                level=pole.Close.iloc[-1]-.382*gain
-                resistance=max(pole.High.max(),base.High.max())
-                if base.Close.min()<level or resistance-base.Low.min()>.55*gain: continue
-                if (base.Close<base.EMA20).any(): continue
-                if intraday and (base["VWAP"].isna().any() or (base.Close < base["VWAP"]).any()): continue
+                first=start-k
+                if intraday and tail.index[first].date()!=x.name.date(): break
+                gain=closes[start-1]-opens[first]
+                atr=atrs[first]
+                if not (gain>=1.5*atr and gain>0 and (closes[first:start]>opens[first:start]).mean()>=0.6): continue
+                level=closes[start-1]-.382*gain
+                resistance=max(highs[first:start].max(),base_high)
+                if base_close.min()<level or resistance-floor>.55*gain: continue
                 if confirmed and not (x.Close>resistance and x.Close>x.Open): continue
                 if not confirmed and x.Close>=resistance: continue
+                base=tail.iloc[start:end]
                 rising=base.Low.iloc[-1]>base.Low.iloc[0]+.1*atr
                 narrowing=(base.High-base.Low).iloc[-1]<(base.High-base.Low).iloc[0]*.65
                 pattern="Ascending base" if rising else "Compression" if narrowing else "Staircase" if k>=5 else "Impulse flag"
                 return {"Pattern":pattern,"Status":"BUY" if confirmed else "FORMING","Price":round(float(x.Close),2),"Resistance":round(float(resistance),2),"Volume":int(vol),"Time":str(x.name),"Impulse bars":k,"Base bars":n,"EMA9":round(float(x.EMA9),3),"EMA20":round(float(x.EMA20),3),"VWAP":round(float(x["VWAP"]),3) if intraday else None,"Relative volume":round(float(rvol),2),"Stop reference":round(float(base.Low.min()),3),"Quality passed":bool(quality_ok)}
     return None
 
-def batches(day,tf):
-    symbols=universe()
+def batches(day,tf,symbols=None):
+    symbols=universe() if symbols is None else symbols
     historical=day<datetime.now(IST).date()
+    # Daily simulations need the next completed session. Avoid stale snapshots.
+    horizon=min(day+timedelta(days=15),datetime.now(IST).date()+timedelta(days=1)) if tf=="1d" else day+timedelta(days=1)
     cache=None
-    if historical:
+    if historical and tf!="1d":
         try:
             cache=sqlite3.connect("historical_candles.sqlite",timeout=30)
             cache.execute("CREATE TABLE IF NOT EXISTS candles (day TEXT, tf TEXT, symbol TEXT, data BLOB, PRIMARY KEY(day,tf,symbol))")
@@ -144,7 +154,7 @@ def batches(day,tf):
             missing=[s for s in names if s not in frames]
             if missing:
                 try:
-                    raw=yf.download([s+".NS" for s in missing],start=day-timedelta(days=90 if tf=="1d" else 30 if tf=="1h" else 10),end=day+timedelta(days=1),interval=tf,group_by="ticker",auto_adjust=False,threads=DOWNLOAD_THREADS,progress=False,timeout=15)
+                    raw=yf.download([s+".NS" for s in missing],start=day-timedelta(days=90 if tf=="1d" else 30 if tf=="1h" else 10),end=horizon,interval=tf,group_by="ticker",auto_adjust=False,threads=DOWNLOAD_THREADS,progress=False,timeout=15)
                 except Exception:
                     raw=pd.DataFrame()
                 writes=[]
@@ -170,3 +180,4 @@ def batches(day,tf):
                 yield symbol,indicators(f,tf) if f is not None and not f.empty else None
     finally:
         if cache is not None: cache.close()
+
